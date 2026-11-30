@@ -22,7 +22,7 @@ async fn main {
     "======================================================================",
   )
   println(
-    " MoonTLCP v0.3.0 — Native Async TCP TLCP 1.1 Reverse Proxy Live Demo ",
+    " MoonTLCP v0.3.1 — Native Async TCP TLCP 1.1 Reverse Proxy Live Demo ",
   )
   println(
     " Runtime: moonbitlang/async/socket (TcpServer/Tcp + with_task_group) ",
