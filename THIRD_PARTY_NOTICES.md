@@ -6,6 +6,8 @@
 
 `moontlcp` is a **100% pure MoonBit, zero-FFI** library with **zero external package dependencies** in [`moon.mod`](moon.mod). It depends solely on the MoonBit standard library (`moonbitlang/core`). No third-party source code, C libraries, or binaries are embedded or statically linked into the library.
 
+**Example sub-module note**: the standalone example `examples/tlcp_async_proxy` (own `moon.mod`) additionally depends on the published `moonbitlang/async@0.22.10` (Apache-2.0, Copyright IDEA; it ships **no NOTICE file**, so Apache-2.0 Section 4(d) imposes no additional attribution duty for it). It is resolved from mooncakes.io at build time, is never bundled into the root library or the GitHub Pages JS artifact, and its vendored copy lives only in the git-ignored `.mooncakes/` directory (zero tracked third-party files in this repository).
+
 ---
 
 ## 2. National & International Standard Specifications and Test Vectors

@@ -1,6 +1,6 @@
 # MoonTLCP 工程验证日志与真实抓虫实录
 
-> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 162 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
+> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 175 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
 
 ---
 
@@ -13,7 +13,7 @@ flowchart LR
     L1["Layer 1\n国标 & RFC 官方向量\nGB/T 32905/32907/32918\nGB/T 38635.1–4 / RFC 8998"]
     L2["Layer 2\nOpenSSL 3.5.6 实时双向对拍\nharness/interop_openssl.py\nSM2/SM3/SM4 + 双证书 8/8"]
     L3["Layer 3\n协议端到端 & 安全对抗回归\nTLCP 4 套件 / mTLCP / 复用\nSM9 畸形点 / G2 子群 / IND-CCA2"]
-    L4["Layer 4\n三端零警告回归与 CI\nWasm / JS / Native MSVC\n162/162 PASS · 0 Warnings"]
+    L4["Layer 4\n三端零警告回归与 CI\nWasm / JS / Native MSVC\n175/175 PASS · 0 Warnings"]
     L5["Layer 5\n跨后端统一性能基准\nbench/bench_wbtest.mbt\n23 项 TLCP + SM9 基准"]
 
     L1 --> L2 --> L3 --> L4 --> L5
@@ -26,7 +26,7 @@ flowchart LR
 | **Layer 1：国标与 IETF 官方向量** | `crypto/{sm3,sm4,sm2}/*_test.mbt`、`x509/der/der_test.mbt`、`sm9/{hash,field,ec,pairing,kgc,sign,keyex,enc}/*_test.mbt`、`sm9/sm9_test.mbt` | GB/T 32905 SM3；GB/T 32907 SM4 单轮、**1,000,000 次迭代**及 GB/T 38635.4 A.3 SM4-ECB-PKCS#7 向量；RFC 8998 A.1 SM4-GCM；GB/T 32918.2/3/4 SM2；**GB/T 38635.1–4 SM9 全套附录 A（`H1`/`H2`/`KDF`/`MAC`、`e(P2,P1)` 384B、KGC 主/用户私钥、Part 2 签名、Part 3 密钥交换、Part 4 A.1 KEM / A.2 KDF-XOR / A.3 SM4-ECB-PKCS#7）逐字节对齐** |
 | **Layer 2：OpenSSL 3.5.6 实时双向对拍** | `harness/interop_openssl.py` | **正向（OpenSSL → MoonTLCP，2/2 PASS）**：实时生成 SM2 CA + 签名/加密双证书与 SM3/SM4/SM2 向量，由 MoonTLCP 在 Wasm/JS 双端解析验签通过；**反向（MoonTLCP → OpenSSL，6/6 PASS）**：SM3/SM4-CBC/SM4-CTR/SM2 签验与解密 + MoonTLCP 签发的三张 X.509 v3 DER 证书经 OpenSSL 规范重编码逐字节一致并验签通过 |
 | **Layer 3：协议端到端与对抗安全测试** | `record/`、`handshake/`、`x509/`、`state/state_test.mbt`、`state/adversarial_test.mbt`、`sm9/*_test.mbt` | **TLCP 端到端与 26+ 对抗**：4 大套件、mTLCP、Session ID 复用、>40KB 分片、1-byte trickle、CBC/GCM 篡改、版本降级 `0x0303`/`0x0100`、双证互换、CA 冒充叶子、握手帧 DoS、重放与 Fail-Closed；**SM9 端到端与对抗**：off-curve / `>=p` / 无穷远点 / 错误 `0x04` 前缀 / wrong-twist / **非素数阶 G2 cofactor 点拦截**、伪造签名与确认标签、97B IND-CCA2 密文探针统一报错、`entropy < 32B` 与 `klen > 16 MiB` 强制拒绝 |
-| **Layer 4：三端零警告回归与 CI 门禁** | `.github/workflows/ci.yml`（Linux + Windows MSVC） | 强制执行 `moon fmt --check`、`moon info` `.mbti` 契约校验、`moon check -d`，以及 `wasm` / `js` / `native` 三端全量 **162 项测试** `moon test -d`（0 警告、0 失败） |
+| **Layer 4：三端零警告回归与 CI 门禁** | `.github/workflows/ci.yml`（Linux + Windows MSVC） | 强制执行 `moon fmt --check`、`moon info` `.mbti` 契约校验、`moon check -d`，以及 `wasm` / `js` / `native` 三端全量 **175 项测试** `moon test -d`（0 警告、0 失败） |
 | **Layer 5：跨后端统一性能基准** | `bench/bench_wbtest.mbt` | 23 项 `@bench.T` 基准统一覆盖 SM3、SM4-CBC/GCM、SM2、X.509、RecordLayer（14 项）以及 SM9 BN256 配对、G1/G2 标量乘、签验、密钥交换、KEM 与 PKE（9 项） |
 
 ---
@@ -71,7 +71,7 @@ flowchart LR
   1. 在共享 `crypto/sm3` 严格增量补充 `Sm3::update_byte` 与 `Sm3::reset`，在共享 `crypto/sm4` 复用 `encrypt_block_inplace`/`decrypt_block_inplace` 与 `@ct` 新增恒定时间 PKCS#7 `Sm4Key::ecb_encrypt_pkcs7`/`ecb_decrypt_pkcs7`（原有 `.mbti` 导出 100% 向后兼容）；
   2. 将 `sm9/hash` 收敛为薄适配层（仅保留 GB/T 38635.1 `H1`/`H2`/`KDF`/`MAC`/`Hv` 及 `BytesView` 包装），100% 委托 `crypto/sm3` 与 `crypto/ct`；
   3. `sm9/enc` 与 `sm9` 门面直接依赖 `CoolrfulDARkness/moontlcp/crypto/sm4` 调用共享 SM4 核，**彻底消除全部重复 SM3 压缩与 SM4 S-box 代码（静态扫描 0 处残留）**；
-  4. 合并后统一验证门禁一次性通过：`moon check -d` 0 警告，`wasm`/`js`/`native` 三端 **162/162 PASS**，CLI 6 阶段全绿，OpenSSL 3.5.6 双向 **8/8 PASS**，23 项统一基准全部通过。
+  4. 合并后统一验证门禁一次性通过：`moon check -d` 0 警告，`wasm`/`js`/`native` 三端 **175/175 PASS**，CLI 6 阶段全绿，OpenSSL 3.5.6 双向 **8/8 PASS**，23 项统一基准全部通过。
 
 ---
 
@@ -84,7 +84,7 @@ flowchart LR
 moon fmt --check
 moon info && git diff --exit-code -- '*.mbti'
 
-# 2. 全库零警告类型检查与三端全量测试 (162/162 PASS)
+# 2. 全库零警告类型检查与三端全量测试 (175/175 PASS)
 moon check -d
 moon test --target wasm -d
 moon test --target js -d
@@ -110,12 +110,12 @@ $env:PATH = "$env:USERPROFILE\.moon\bin;$env:PATH"
 moon fmt --check
 moon info; git diff --exit-code -- '*.mbti'
 
-# 2. Wasm / JS 零警告全量回归 (162/162 PASS)
+# 2. Wasm / JS 零警告全量回归 (175/175 PASS)
 moon check -d
 moon test --target wasm -d
 moon test --target js -d
 
-# 3. Native (MSVC) 零警告全量回归 (162/162 PASS)
+# 3. Native (MSVC) 零警告全量回归 (175/175 PASS)
 cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && moon test --target native -d'
 
 # 4. 6 阶段 CLI 实景演示与 OpenSSL 3.5.6 双向对拍 (8/8 PASS)
