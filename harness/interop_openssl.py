@@ -338,6 +338,7 @@ def main() -> int:
     env["PATH"] = moon_bin_dir + os.pathsep + env.get("PATH", "")
 
     ossl_ver = run_cmd([openssl, "version"]).stdout.decode().strip()
+    ossl_short = run_cmd([openssl, "version"]).stdout.decode().split()[1] if len(ossl_ver.split()) > 1 else ossl_ver
     seed_desc = f"seeded ({opts.seed})" if opts.seed is not None else "unseeded (--random)"
     print(f"=== MoonTLCP <-> OpenSSL Cross-Language Interop Harness ===")
     print(f"OpenSSL : {ossl_ver} ({openssl})")
@@ -359,7 +360,7 @@ def main() -> int:
             # =================================================================
             # PHASE 1: MoonTLCP -> OpenSSL 3.5.6
             # =================================================================
-            print("[Phase 1] MoonTLCP -> OpenSSL 3.5.6")
+            print(f"[Phase 1] MoonTLCP -> OpenSSL {ossl_short}")
             cli_out = run_cmd(
                 [
                     moon,
@@ -538,7 +539,7 @@ def main() -> int:
             # =================================================================
             # PHASE 2: OpenSSL 3.5.6 -> MoonTLCP
             # =================================================================
-            print("\n[Phase 2] OpenSSL 3.5.6 -> MoonTLCP")
+            print(f"\n[Phase 2] OpenSSL {ossl_short} -> MoonTLCP")
 
             # 2.1 Fresh SM3 vector
             o_sm3_msg = b"OpenSSL 3.5.6 live SM3 vector -> MoonTLCP: " + rng.hex(16).encode("ascii")
@@ -896,7 +897,7 @@ test "{label}OpenSSL 3.5.6 -> MoonTLCP: X.509 SM2 Root CA + dual Sign/Enc certs 
 
     passed = sum(1 for _, ok, _ in results if ok)
     total = len(results)
-    print(f"\n=== SUMMARY: {passed}/{total} PASSED (OpenSSL 3.5.6 <-> MoonTLCP 100% Bidirectional Interop) ===")
+    print(f"\n=== SUMMARY: {passed}/{total} PASSED (OpenSSL {ossl_short} <-> MoonTLCP 100% Bidirectional Interop) ===")
     return 0 if passed == total else 1
 
 
