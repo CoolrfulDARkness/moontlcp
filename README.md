@@ -86,6 +86,8 @@ cd examples/consumer && moon update && moon test --target wasm -d && moon test -
 ```bash
 python harness/interop_openssl.py
 ```
+> 本次运行的实时向量写入未跟踪的 `harness/openssl_vectors_live_test.mbt`（已在 `.gitignore` 中，全部校验通过后自动删除），因此运行结束 `git status --short` 保持干净；仓库内跟踪的 `harness/openssl_vectors_generated_test.mbt` 是一次运行的冻结快照，仅在显式传入 `--update-snapshot` 时刷新。默认使用固定种子（`--seed N` 可替换，`--random` 关闭可复现性）；OpenSSL 侧的密钥与证书材料每次运行都是全新的，正是 Phase 2 的验证目的。
+
 使用本地真实 **OpenSSL 3.5.6** 完成 **8/8 双向字节级验证**：
 - **MoonTLCP → OpenSSL 3.5.6（6/6 PASS）**：SM3 哈希、SM4-CBC-PKCS7、SM4-CTR、SM2 DER 签名验签（`distid:1234567812345678`）、SM2 ASN.1 `SM2Cipher` 解密、以及 MoonTLCP 签发的 Root CA / 签名证书 / 加密证书三张 X.509 v3 DER 证书经 `openssl x509` 规范重编码逐字节一致且密码学验签通过。
 - **OpenSSL 3.5.6 → MoonTLCP（2/2 PASS）**：实时生成随机 SM3/SM4/SM2 向量与全新 OpenSSL SM2 双证书链，在 Wasm 与 JS 双端由 MoonTLCP 解析并验签 100% 通过。
