@@ -225,3 +225,14 @@ moontlcp/
 ## 开源协议
 
 本项目采用 [Apache-2.0](LICENSE) 开源协议。
+
+## 许可与第三方署名（License & Third-Party Notices）
+
+- 本项目源代码以 **Apache-2.0** 许可证发布，许可证全文见 `LICENSE`；第三方署名汇总见根目录 `NOTICE`。
+- 编译产物（GitHub Pages 部署的 `web_api.js`）为内嵌 MoonBit 标准库 **`moonbitlang/core`** 的 Object 形式衍生作品：`moonbitlang/core` 以 **Apache-2.0** 许可发布，版权归 **International Digital Economy Academy（IDEA）** 所有，源码见 <https://github.com/moonbitlang/core>。
+- 依据 **Apache-2.0 §4(d)**，`moonbitlang/core` 的 NOTICE 署名以可读形式保留于以下位置：
+  1. 仓库根目录 `NOTICE`（含 `moonbitlang/core` NOTICE 全文逐字副本）；
+  2. Pages 产物随附的 `NOTICE.txt` 与 `LICENSE.txt`，由 `scripts/stamp-notices.mjs` 在 Pages 构建时自动复制并随包分发；
+  3. 编译产物文件头部的署名横幅（由 `scripts/stamp-notices.mjs` 自动写入）；
+  4. 演示页面页脚的 Apache-2.0 / `moonbitlang/core` / NOTICE 署名链接。
+- 本项目为对公开技术标准（GM/T 0024-2014/2023（TLCP）、GB/T 38636-2020、GB/T 38635-2020（SM9）、GB/T 32905/32907/32918-2016、GM/T 0015-2023、RFC 8998、RFC 2104、RFC 6979 等公开标准文本）的自主实现，未移植或改编任何第三方项目的源码；引用来源即上述公开标准文本。
