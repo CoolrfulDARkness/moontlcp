@@ -13,8 +13,32 @@ Phase 2 (OpenSSL 3.5.6 -> MoonTLCP):
   - Calls OpenSSL 3.5.6 live to generate fresh SM3 digests, SM4-CBC & SM4-CTR
     ciphertexts, a fresh SM2 keypair + SM2 DER signature + SM2 ASN.1 SM2Cipher,
     and a fresh SM2 Root CA + Server Sign Cert + Server Enc Cert chain.
-  - Emits `harness/openssl_vectors_generated_test.mbt` and executes
+  - Emits live vectors to `harness/openssl_vectors_live_test.mbt` (untracked,
+    git-ignored, removed again after a fully successful run) and executes
     `moon test --target wasm -d harness` and `--target js -d harness`.
+
+`harness/openssl_vectors_generated_test.mbt` is the frozen, committed snapshot
+of one such run. It is a normal offline regression test that ships with the
+repository; this script never rewrites it unless `--update-snapshot` is passed
+explicitly. That separation is what keeps `git status --short` clean after a
+default run.
+
+Reproducibility: the vectors this script chooses itself (SM3 message tail, SM4
+key/IV) are generated from a fixed default seed, so they are identical on every
+run; `--random` restores unseeded `secrets` behaviour. Key material produced by
+OpenSSL (`genpkey`, certificate serials and validity dates) stays fresh on every
+run by design - that freshness is the point of Phase 2 - which is why live
+vectors are written to an untracked path instead of a tracked one.
+
+Options:
+  --seed N            Use seed N instead of the default fixed seed. 0 means
+                      "seed from a random source" (`--random` with a name).
+  --random            Ignore seeding; use OS entropy (old behaviour).
+  --update-snapshot   Also refresh the committed
+                      `harness/openssl_vectors_generated_test.mbt` snapshot.
+                      This dirties the worktree on purpose; review and commit.
+  --keep-vectors      Leave `harness/openssl_vectors_live_test.mbt` in place.
+  --keep-build        Leave `_build_harness/` in place.
 
 Exit code 0 iff all checks in both directions pass.
 """
@@ -22,6 +46,7 @@ Exit code 0 iff all checks in both directions pass.
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import secrets
@@ -33,8 +58,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HARNESS_DIR = ROOT / "harness"
-GENERATED_TEST = HARNESS_DIR / "openssl_vectors_generated_test.mbt"
+# Frozen snapshot committed to the repository (offline regression vectors).
+SNAPSHOT_TEST = HARNESS_DIR / "openssl_vectors_generated_test.mbt"
+# Live vectors for this run: untracked, so a fresh run cannot dirty the tree.
+LIVE_TEST = HARNESS_DIR / "openssl_vectors_live_test.mbt"
 BUILD_DIR = ROOT / "_build_harness"
+
+# Fixed default seed: keeps every harness-chosen vector reproducible.
+DEFAULT_SEED = 20261130
 
 # Fixed ASN.1 DER prefixes for SM2 (ecPublicKey 1.2.840.10045.2.1, sm2p256v1 1.2.156.10197.1.301)
 SM2_ALG_ID = bytes.fromhex("301306072a8648ce3d020106082a811ccf5501822d")
@@ -217,7 +248,89 @@ def format_hex_mbt(hex_str: str, indent: str = "    ") -> str:
     return (" +\n" + indent).join(f'"{c}"' for c in chunks)
 
 
+class Options:
+    """Parsed command-line options (see the module docstring)."""
+
+    def __init__(self) -> None:
+        self.seed: int | None = DEFAULT_SEED
+        self.update_snapshot = False
+        self.keep_vectors = False
+        self.keep_build = False
+
+    @staticmethod
+    def parse(argv: list[str]) -> "Options":
+        opts = Options()
+        i = 0
+        while i < len(argv):
+            arg = argv[i]
+            if arg == "--random":
+                opts.seed = None
+            elif arg == "--seed":
+                if i + 1 >= len(argv):
+                    raise SystemExit("--seed requires an integer argument")
+                value = int(argv[i + 1], 0)
+                opts.seed = None if value == 0 else value
+                i += 1
+            elif arg.startswith("--seed="):
+                value = int(arg.split("=", 1)[1], 0)
+                opts.seed = None if value == 0 else value
+            elif arg == "--update-snapshot":
+                opts.update_snapshot = True
+            elif arg == "--keep-vectors":
+                opts.keep_vectors = True
+            elif arg == "--keep-build":
+                opts.keep_build = True
+            else:
+                raise SystemExit(f"unknown argument: {arg}")
+            i += 1
+        return opts
+
+
+class VectorRandom:
+    """Source for the vectors this script chooses.
+
+    Seeded mode is a SHA-256 counter stream: same seed, same bytes, on every
+    platform and every run. Unseeded mode delegates to `secrets`.
+    """
+
+    def __init__(self, seed: int | None) -> None:
+        self.seed = seed
+        self._counter = 0
+
+    def bytes(self, n: int) -> bytes:
+        if self.seed is None:
+            return secrets.token_bytes(n)
+        out = bytearray()
+        while len(out) < n:
+            out += hashlib.sha256(f"moontlcp-interop-{self.seed}-{self._counter}".encode("ascii")).digest()
+            self._counter += 1
+        return bytes(out[:n])
+
+    def hex(self, n: int) -> str:
+        return self.bytes(n).hex()
+
+
+def write_text_if_changed(path: Path, text: str) -> bool:
+    """Write UTF-8 text with explicit LF endings; skip the write when identical.
+
+    `newline="\\n"` pins the line endings so `core.autocrlf` on Windows cannot
+    make an otherwise identical file look modified. Returning False for a
+    no-op write keeps the mtime stable as well.
+    """
+    try:
+        with open(path, encoding="utf-8", newline="") as fh:
+            if fh.read() == text:
+                return False
+    except (OSError, UnicodeDecodeError):
+        pass
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    return True
+
+
 def main() -> int:
+    opts = Options.parse(sys.argv[1:])
+    rng = VectorRandom(opts.seed)
     openssl = find_openssl()
     moon = find_moon()
     env = os.environ.copy()
@@ -225,9 +338,11 @@ def main() -> int:
     env["PATH"] = moon_bin_dir + os.pathsep + env.get("PATH", "")
 
     ossl_ver = run_cmd([openssl, "version"]).stdout.decode().strip()
+    seed_desc = f"seeded ({opts.seed})" if opts.seed is not None else "unseeded (--random)"
     print(f"=== MoonTLCP <-> OpenSSL Cross-Language Interop Harness ===")
     print(f"OpenSSL : {ossl_ver} ({openssl})")
     print(f"MoonBit : {moon}")
+    print(f"Vectors : MoonBit-side inputs {seed_desc}; OpenSSL-side key material is fresh every run")
     print()
 
     results: list[tuple[str, bool, str]] = []
@@ -426,12 +541,12 @@ def main() -> int:
             print("\n[Phase 2] OpenSSL 3.5.6 -> MoonTLCP")
 
             # 2.1 Fresh SM3 vector
-            o_sm3_msg = b"OpenSSL 3.5.6 live SM3 vector -> MoonTLCP: " + secrets.token_hex(16).encode("ascii")
+            o_sm3_msg = b"OpenSSL 3.5.6 live SM3 vector -> MoonTLCP: " + rng.hex(16).encode("ascii")
             o_sm3_digest = run_cmd([openssl, "dgst", "-sm3", "-hex"], inp=o_sm3_msg).stdout.decode().strip().split()[-1].lower()
 
             # 2.2 Fresh SM4-CBC & SM4-CTR vectors
-            o_sm4_key = secrets.token_bytes(16)
-            o_sm4_iv = secrets.token_bytes(16)
+            o_sm4_key = rng.bytes(16)
+            o_sm4_iv = rng.bytes(16)
             o_sm4_pt = b"OpenSSL 3.5.6 live SM4 payload (non-block-aligned 53B)"
             o_sm4_cbc_ct = run_cmd(
                 [openssl, "enc", "-sm4-cbc", "-K", o_sm4_key.hex(), "-iv", o_sm4_iv.hex()],
@@ -620,12 +735,27 @@ def main() -> int:
             )
             run_cmd([openssl, "x509", "-in", str(o_enc_pem), "-outform", "DER", "-out", str(o_enc_der)])
 
-            # Emit MoonBit test file
+            # Emit the MoonBit test file.
+            # The live file lives in the same `harness` package as the committed
+            # snapshot, so helper functions and test names carry a mode-specific
+            # prefix: two identically named `fn from_hex` in one blackbox test
+            # target would be a duplicate definition.
+            if opts.update_snapshot:
+                target_path = SNAPSHOT_TEST
+                helper = ""
+                label = ""
+                footer = ""
+            else:
+                target_path = LIVE_TEST
+                helper = "live_"
+                label = "live "
+                footer = "// Live vectors for one run: untracked and git-ignored, never committed.\n"
             mbt_src = f'''// Auto-generated by harness/interop_openssl.py using {ossl_ver}.
 // Verifies MoonTLCP against live OpenSSL 3.5.6 SM3/SM4/SM2/X.509 dual-cert outputs.
+{footer}// Vector seed: {opts.seed if opts.seed is not None else "unseeded (--random)"}.
 
 ///|
-fn hex_nibble(c : Int) -> Int {{
+fn {helper}hex_nibble(c : Int) -> Int {{
   if c >= 0x30 && c <= 0x39 {{
     c - 0x30
   }} else if c >= 0x61 && c <= 0x66 {{
@@ -638,39 +768,39 @@ fn hex_nibble(c : Int) -> Int {{
 }}
 
 ///|
-fn from_hex(s : String) -> Bytes {{
+fn {helper}from_hex(s : String) -> Bytes {{
   let n = s.length() / 2
   let out = FixedArray::make(n, b'\\x00')
   for i = 0; i < n; i = i + 1 {{
-    let hi = hex_nibble(s[i * 2].to_int())
-    let lo = hex_nibble(s[i * 2 + 1].to_int())
+    let hi = {helper}hex_nibble(s[i * 2].to_int())
+    let lo = {helper}hex_nibble(s[i * 2 + 1].to_int())
     out[i] = ((hi << 4) | lo).to_byte()
   }}
   Bytes::from_array(out)
 }}
 
 ///|
-test "OpenSSL 3.5.6 -> MoonTLCP: SM3 digest matches live OpenSSL output" {{
-  let msg = from_hex(
+test "{label}OpenSSL 3.5.6 -> MoonTLCP: SM3 digest matches live OpenSSL output" {{
+  let msg = {helper}from_hex(
     {format_hex_mbt(o_sm3_msg.hex())},
   )
-  let expected = from_hex(
+  let expected = {helper}from_hex(
     {format_hex_mbt(o_sm3_digest)},
   )
   assert_eq(@sm3.sm3(msg), expected)
 }}
 
 ///|
-test "OpenSSL 3.5.6 -> MoonTLCP: SM4-CBC-PKCS7 & SM4-CTR match live OpenSSL output" {{
-  let key = from_hex("{o_sm4_key.hex()}")
-  let iv = from_hex("{o_sm4_iv.hex()}")
-  let pt = from_hex(
+test "{label}OpenSSL 3.5.6 -> MoonTLCP: SM4-CBC-PKCS7 & SM4-CTR match live OpenSSL output" {{
+  let key = {helper}from_hex("{o_sm4_key.hex()}")
+  let iv = {helper}from_hex("{o_sm4_iv.hex()}")
+  let pt = {helper}from_hex(
     {format_hex_mbt(o_sm4_pt.hex())},
   )
-  let cbc_ct = from_hex(
+  let cbc_ct = {helper}from_hex(
     {format_hex_mbt(o_sm4_cbc_ct.hex())},
   )
-  let ctr_ct = from_hex(
+  let ctr_ct = {helper}from_hex(
     {format_hex_mbt(o_sm4_ctr_ct.hex())},
   )
   let sm4 = @sm4.Sm4Key::new(key)
@@ -681,24 +811,24 @@ test "OpenSSL 3.5.6 -> MoonTLCP: SM4-CBC-PKCS7 & SM4-CTR match live OpenSSL outp
 }}
 
 ///|
-test "OpenSSL 3.5.6 -> MoonTLCP: SM2 DER signature verify & ASN.1 SM2Cipher decrypt" {{
+test "{label}OpenSSL 3.5.6 -> MoonTLCP: SM2 DER signature verify & ASN.1 SM2Cipher decrypt" {{
   let priv_key = @sm2.PrivateKey::from_bytes(
-    from_hex("{o_sm2_priv32.hex()}"),
+    {helper}from_hex("{o_sm2_priv32.hex()}"),
   )
   let pub_key = @sm2.PublicKey::from_bytes(
-    from_hex(
+    {helper}from_hex(
       {format_hex_mbt(o_sm2_pub65.hex())},
     ),
   )
   assert_eq(priv_key.public_key(), pub_key)
 
-  let msg = from_hex(
+  let msg = {helper}from_hex(
     {format_hex_mbt(o_sm2_msg.hex())},
   )
-  let sig_der = from_hex(
+  let sig_der = {helper}from_hex(
     {format_hex_mbt(o_sm2_sig_der.hex())},
   )
-  let cipher_asn1 = from_hex(
+  let cipher_asn1 = {helper}from_hex(
     {format_hex_mbt(o_sm2_ct_asn1.hex())},
   )
   assert_true(@sm2.verify_der(pub_key, @sm2.DEFAULT_SM2_ID, msg, sig_der))
@@ -706,14 +836,14 @@ test "OpenSSL 3.5.6 -> MoonTLCP: SM2 DER signature verify & ASN.1 SM2Cipher decr
 }}
 
 ///|
-test "OpenSSL 3.5.6 -> MoonTLCP: X.509 SM2 Root CA + dual Sign/Enc certs parse & verify" {{
-  let ca_der = from_hex(
+test "{label}OpenSSL 3.5.6 -> MoonTLCP: X.509 SM2 Root CA + dual Sign/Enc certs parse & verify" {{
+  let ca_der = {helper}from_hex(
     {format_hex_mbt(o_ca_der.read_bytes().hex())},
   )
-  let sign_der = from_hex(
+  let sign_der = {helper}from_hex(
     {format_hex_mbt(o_sign_der.read_bytes().hex())},
   )
-  let enc_der = from_hex(
+  let enc_der = {helper}from_hex(
     {format_hex_mbt(o_enc_der.read_bytes().hex())},
   )
   let ca_cert = @x509.Certificate::from_der(ca_der)
@@ -725,7 +855,8 @@ test "OpenSSL 3.5.6 -> MoonTLCP: X.509 SM2 Root CA + dual Sign/Enc certs parse &
   assert_true(bundle.sign_cert.public_key != bundle.enc_cert.public_key)
 }}
 '''
-            GENERATED_TEST.write_text(mbt_src, encoding="utf-8")
+            wrote = write_text_if_changed(target_path, mbt_src)
+            print(f"  [INFO] {'wrote' if wrote else 'unchanged'} {target_path.relative_to(ROOT)}")
             run_cmd([moon, "fmt", "harness"], cwd=ROOT, env=env)
 
             # Run MoonBit tests on both wasm and js targets
@@ -752,7 +883,15 @@ test "OpenSSL 3.5.6 -> MoonTLCP: X.509 SM2 Root CA + dual Sign/Enc certs parse &
         record("Interop Harness", False, str(exc))
         return 1
     finally:
-        if BUILD_DIR.exists() and "--keep-build" not in sys.argv:
+        # The live vectors are scratch input for this run. Removing them once
+        # every check passed is what makes a default run leave the worktree
+        # clean; a failing run keeps them as evidence.
+        if LIVE_TEST.exists() and not opts.keep_vectors and results and all(ok for _, ok, _ in results):
+            LIVE_TEST.unlink()
+            print(f"  [INFO] removed {LIVE_TEST.relative_to(ROOT)} (run left no tracked change)")
+        elif LIVE_TEST.exists() and not opts.keep_vectors:
+            print(f"  [WARN] kept {LIVE_TEST.relative_to(ROOT)} for inspection because a check failed")
+        if BUILD_DIR.exists() and not opts.keep_build:
             shutil.rmtree(BUILD_DIR, ignore_errors=True)
 
     passed = sum(1 for _, ok, _ in results if ok)

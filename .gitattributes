@@ -1,0 +1,9 @@
+* text=auto
+
+*.mbt   text eol=lf
+*.mbti  text eol=lf
+*.md    text eol=lf
+*.mjs   text eol=lf
+*.yml   text eol=lf
+*.py    text eol=lf
+*.json  text eol=lf
