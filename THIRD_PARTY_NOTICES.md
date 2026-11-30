@@ -43,3 +43,11 @@ The following open-source projects were used strictly for external interoperabil
 2. **gotlcp (`gitee.com/Trisia/gotlcp`)**
    - **License**: Apache License 2.0
    - **Relationship**: Consulted purely as an open-source reference when cross-checking GM/T 0024-2014 / GB/T 38636-2020 wire-format ambiguities (such as static `ECC_SM4_*` `ServerKeyExchange` framing and cipher suite wire IDs). Zero code was copied, ported, or translated from `gotlcp`.
+
+---
+
+## 4. Provenance of the `sm9/` Subtree
+
+The `sm9/` subtree was merged into this repository from the maintainer's own earlier standalone project `moonsm9` (<https://github.com/CoolrfulDARkness/moonsm9>). It is authored by the maintainer of `moontlcp`, is **not third-party code**, and carries **no third-party license obligations**. That earlier project has not been submitted as a separate entry to this event.
+
+The merge unified the SM3 / SM4 / CT primitives: `sm9/` now reuses `crypto/sm3`, `crypto/sm4` and `crypto/ct` throughout, and the duplicated implementations removed in the process are an engineering consolidation of one author's own code against the same standard - not copied code. Whatever the provenance of a given file, the attributions in sections 2 and 3 above remain unchanged and complete.

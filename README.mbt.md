@@ -1,9 +1,9 @@
 # moontlcp
 
-**纯 MoonBit、零 C/FFI 依赖、类型安全的国密全栈安全基础设施：TLCP 1.1 双证书传输层协议（PKI） + SM9 BN256 标识密码全套算法（IBC），共享统一 SM3 / SM4 / CT 密码核心**
+**纯 MoonBit 源码、零 C/FFI 绑定、类型安全的国密全栈安全基础设施：TLCP 1.1 双证书传输层协议（PKI） + SM9 BN256 标识密码全套算法（IBC），共享统一 SM3 / SM4 / CT 密码核心**
 
 > 遵循 **GM/T 0024-2014 / GB/T 38636-2020（TLCP 1.1）**、**GB/T 38635-2020 / GM/T 0044-2016（SM9 Part 1–5）**、**GM/T 0015-2023**、**GB/T 32905-2016（SM3）**、**GB/T 32907-2016（SM4）**、**GB/T 32918-2016（SM2）** 与 **RFC 8998（SM4-GCM）**。  
-> 一套零 FFI、零外部依赖纯 MoonBit 代码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端，**175 项核心全量测试零警告通过**，并通过 **OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，5/5 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
+> 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**175 项核心全量测试零警告通过**，并通过 **OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，5/5 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
 
 - **在线零安装交互实验室（GitHub Pages）**：<https://coolrfuldarkness.github.io/moontlcp/>（浏览器内实时运行纯 MoonBit 编译的 TLCP 1.1 双证书握手显微镜、红队篡改攻防、Session ID 带宽对比与 SM9 邮箱即公钥交互台）
 - **mooncakes.io 安装**：
@@ -15,7 +15,7 @@
 
 ## 核心特性
 
-- **零外部依赖、零 FFI、零 `unsafe`**：所有国密算法、双线性对、X.509 DER 解析与 Sans-I/O 状态机均 100% 纯 MoonBit 实现，天然杜绝 C/C++ 缓冲区溢出与 Heartbleed 类内存越界风险。
+- **零外部依赖、零 FFI 绑定、零 `unsafe`**：项目源码不含任何 C/FFI 绑定；所有国密算法、双线性对、X.509 DER 解析与 Sans-I/O 状态机均 100% 纯 MoonBit 实现，native 产物仅链接 MoonBit 工具链自带的标准 runtime，因此天然杜绝 C/C++ 缓冲区溢出与 Heartbleed 类内存越界风险。
 - **共享统一国密密码基座（零重复核心实现 + 恒定时间侧信道防护）**：
   - `crypto/ct`：恒定时间比较（`ct_eq`/`ct_eq_view`）、无分支比较/选择与清零原语，为 TLCP 记录层、SM2、SM4 及 SM9 统一复用。
   - `crypto/sm3`：**GB/T 32905-2016** 唯一流式/单次 SM3 压缩内核（含 `update_byte`/`reset`/`clone`）、RFC 2104 HMAC-SM3、GM/T 0024 `P_SM3` PRF、GB/T 32918.4 KDF。
@@ -138,7 +138,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 - **本库防御范围（In-Scope）**：主动网络攻击者（篡改、重放、乱序、TLS 1.2/TLCP 1.0 版本降级、双证书互换、CA 冒充叶子、64KiB/18KiB 帧 DoS、mTLCP 会话复用绕过）、远程时序/预言机攻击（CBC Lucky13 / Padding Oracle、SM9 IND-CCA2 密文探针、G2 wrong-twist/cofactor 攻击）与内存越界类漏洞。详见 [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)。
 - **诚实边界与非目标（Non-Goals & Limitations）**：
   1. **JIT / Wasm / JS 恒定时间边界**：本库在源码与算法层通过 `crypto/ct` 无分支操作、固定窗口标量乘和 SM3 压缩块对齐消除逻辑侧信道，但 Wasm/JS JIT 编译器重排与底层 CPU 微架构侧信道（如 Flush+Reload / Spectre）无法由高级语言源码绝对免疫；对抗本地共置微架构攻击的高敏场景建议使用 Native 目标并在隔离安全域或 HSM/SDF 内运行。
-  2. **调用方注入 CSPRNG 熵源**：核心库保持零 FFI 与确定性可测性，生产部署**必须**由宿主注入操作系统 CSPRNG 高熵 `seed` / `entropy`（SM9 强制 ≥32B）。
+  2. **调用方注入 CSPRNG 熵源**：核心库保持零 FFI 绑定与确定性可测性，生产部署**必须**由宿主注入操作系统 CSPRNG 高熵 `seed` / `entropy`（SM9 强制 ≥32B）。
   3. **明确不包含**：DTLCP（UDP）、核心库内置异步 Socket 运行时绑定（核心库严格零外部依赖，原生异步代理参见独立子模块 `examples/tlcp_async_proxy/`，Node.js ESM 桥接参见 `examples/tlcp-tcp-demo/`）、PKCS#11/SKF/SDF 硬件驱动、在线 CRL/OCSP 与 OS 时钟读取、会话重协商及 ZUC 套件。
 
 ---
@@ -146,6 +146,8 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 ## 跨后端实测性能基准（`moon bench`）
 
 以下为本机（Windows AMD64，MoonBit `0.1.20261119`，MSVC Build Tools 2022）**23 项统一基准**（14 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --target wasm bench` / `moon bench --target native bench` 复现）：
+
+> **工具链版本门禁**：CI 在安装工具链后执行 `moon version --all` 并断言主版本为 `0.1.20261119`，不符即构建失败（见 `.github/workflows/ci.yml` 中 `Assert MoonBit toolchain version` 步骤，`pages.yml` 与 `consumer-verify.yml` 同）。升级 MoonBit 工具链时需同步更新 CI 断言与本处记录，避免 CI 静默漂移到未验证的编译器版本。
 
 | 基准项 | Wasm (`mean ± σ`) | Native MSVC (`mean ± σ`) |
 | :--- | ---: | ---: |
@@ -222,6 +224,25 @@ moontlcp/
 
 ---
 
+## AI 辅助使用说明
+
+本项目在开发过程中使用了 AI 编码工具。使用范围与对应的人工核验方式如下。
+
+- **工具类别**：对话式 AI 编码代理（agentic coding agent，在编辑器/命令行内以多轮对话方式读写本仓库）与行内代码补全。
+- **AI 参与的环节**：
+  - 初版代码草稿与包 API 骨架（`crypto/`、`x509/`、`record/`、`handshake/`、`state/`、`sm9/`）的撰写与重构建议；
+  - 依据国标 / RFC 条款补写单元测试、畸形输入与对抗回归用例（如 Strict DER 歧义编码、Lucky13 填充预言机、G2 wrong-twist / cofactor）；
+  - CI 工作流、`harness/` 对拍脚本与 `scripts/` 打包脚本的模板化编写；
+  - `docs/` 与 README 的整理、勘误与中英文术语对齐。
+- **人工负责的环节**：协议与密码学设计取舍、算法实现与字节级对齐、标准条款解释、安全审计与缺陷定级，以及全部结论的最终确认。
+- **核验方式（均可用仓库内证据复现）**：
+  1. 所有密码学实现对国标 / RFC 官方向量逐字节对拍（GB/T 32905、GB/T 32907、GB/T 32918.2–4、GB/T 38635 附录 A、RFC 8998 A.1），用例见各包 `*_test.mbt`，缺陷与修复过程记录于 [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)；
+  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **175 项全部通过**（`-d` 表示警告即失败）；
+  3. 静态门禁：`moon fmt --check`、`moon check -d`，以及 `moon info` 生成 `.mbti` 后 `git diff --exit-code -- '*.mbti'` 的接口契约校验；
+  4. 独立实现交叉验证：`python harness/interop_openssl.py` 以 OpenSSL 3.5.6 做双向 8/8 字节级对拍，不依赖本项目自身实现。
+
+---
+
 ## 开源协议
 
 本项目采用 [Apache-2.0](LICENSE) 开源协议。
@@ -236,3 +257,4 @@ moontlcp/
   3. 编译产物文件头部的署名横幅（由 `scripts/stamp-notices.mjs` 自动写入）；
   4. 演示页面页脚的 Apache-2.0 / `moonbitlang/core` / NOTICE 署名链接。
 - 本项目为对公开技术标准（GM/T 0024-2014/2023（TLCP）、GB/T 38636-2020、GB/T 38635-2020（SM9）、GB/T 32905/32907/32918-2016、GM/T 0015-2023、RFC 8998、RFC 2104、RFC 6979 等公开标准文本）的自主实现，未移植或改编任何第三方项目的源码；引用来源即上述公开标准文本。
+- **`sm9/` 子树的来源**：该子树由本项目作者本人的前序独立项目 **`moonsm9`**（<https://github.com/CoolrfulDARkness/moonsm9>）合并而来，版权归本项目作者本人所有，**非第三方代码，也不涉及任何第三方许可**；该仓库未作为独立作品申报本次赛事。合并时统一了 SM3 / SM4 / CT 核心：`sm9/` 现全部复用 `crypto/sm3`、`crypto/sm4` 与 `crypto/ct`，随之删除的重复实现属于工程收敛（同一作者、同一标准、同一份实现的归并），而非代码复制。
