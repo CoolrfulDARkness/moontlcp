@@ -149,7 +149,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 以下为本机（Windows AMD64，MoonBit `0.1.20261119`，MSVC Build Tools 2022）**23 项统一基准**（14 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --target wasm bench` / `moon bench --target native bench` 复现）：
 
-> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；若与本文档记录的 `0.1.20261119` 不一致，会输出 `::warning::` 提示（不阻断构建）。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以"记录 + 漂移警告"代替硬性钉版。
+> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；若与本文档记录的 `0.1.20261119` 不一致，会输出 `::warning::` 提示（不阻断构建）。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以"记录 + 漂移警告"代替硬性钉版。 截至 2026-11-30，CI 实际安装到的是 `moon 0.1.20261126`（`moonc v1.0.0-rc1`）——比记录版本更新；在该版本下 `moon fmt --check`、`.mbti` 契约校验、`moon check -d`、三端各 175 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对全部通过，说明本项目对新版工具链前向兼容。
 
 | 基准项 | Wasm (`mean ± σ`) | Native MSVC (`mean ± σ`) |
 | :--- | ---: | ---: |
