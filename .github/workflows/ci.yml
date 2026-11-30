@@ -28,22 +28,16 @@ jobs:
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
-      - name: Assert MoonBit toolchain version
+      - name: Report MoonBit toolchain version
         run: |
-          set -euo pipefail
-          # Keep this in sync with the version recorded in README.md
-          # ("工具链版本门禁") and with pages.yml / consumer-verify.yml.
-          expected="0.1.20261119"
-          actual="$(moon version --all 2>&1 || true)"
-          printf '%s\n' "$actual"
-          if ! printf '%s\n' "$actual" | grep -Eq "^moon ${expected//./\\.}([[:space:]]|$)"; then
-            echo "::error::MoonBit toolchain mismatch: expected 'moon ${expected}', but 'moon version --all' reported:"
-            printf '%s\n' "$actual" | head -n 1
-            echo "::error::Either pin the toolchain back to ${expected}, or deliberately upgrade it and update the assertion in .github/workflows/{ci,pages,consumer-verify}.yml together with the README version record."
-            exit 1
+          # The MoonBit CDN only serves the `latest` channel (versioned tarball
+          # URLs return 403), so the toolchain cannot be pinned at install time.
+          # Record what CI actually used; drift is a warning, not a failure.
+          moon version --all
+          recorded=0.1.20261119
+          if ! moon version --all 2>&1 | grep -Fq "0.1.20261119"; then
+            echo "::warning::MoonBit toolchain differs from the recorded $recorded. This build used a different compiler; if the upgrade is intentional, update README.md and this step."
           fi
-          echo "MoonBit toolchain OK: ${expected}"
-
       - name: Print toolchain versions
         run: |
           moon version --all
@@ -135,21 +129,16 @@ jobs:
           irm https://cli.moonbitlang.com/install/powershell.ps1 | iex
           Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.moon\bin"
 
-      - name: Assert MoonBit toolchain version
+      - name: Report MoonBit toolchain version
         shell: pwsh
         run: |
-          # Keep this in sync with the version recorded in README.md
-          # ("工具链版本门禁") and with pages.yml / consumer-verify.yml.
-          $expected = "0.1.20261119"
-          $actual = (& moon version --all 2>&1 | Out-String)
-          Write-Host $actual
-          if ($actual -notmatch "(?m)^moon $([regex]::Escape($expected))(\s|$)") {
-            Write-Host "::error::MoonBit toolchain mismatch: expected 'moon $expected', but 'moon version --all' reported a different version."
-            Write-Host "::error::Either pin the toolchain back to $expected, or deliberately upgrade it and update the assertion in .github/workflows/{ci,pages,consumer-verify}.yml together with the README version record."
-            exit 1
+          # See the Linux job: the CDN only serves `latest`, so record the actual
+          # toolchain and warn on drift instead of failing the build.
+          moon version --all
+          $recorded = "0.1.20261119"
+          if ((moon version --all | Out-String) -notmatch '0\.1\.20261119') {
+            Write-Host "::warning::MoonBit toolchain differs from the recorded $recorded. This build used a different compiler; if the upgrade is intentional, update README.md and this step."
           }
-          Write-Host "MoonBit toolchain OK: $expected"
-
       - name: Print toolchain versions
         shell: pwsh
         run: |

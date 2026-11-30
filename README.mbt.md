@@ -149,7 +149,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 以下为本机（Windows AMD64，MoonBit `0.1.20261119`，MSVC Build Tools 2022）**23 项统一基准**（14 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --target wasm bench` / `moon bench --target native bench` 复现）：
 
-> **工具链版本门禁**：CI 在安装工具链后执行 `moon version --all` 并断言主版本为 `0.1.20261119`，不符即构建失败（见 `.github/workflows/ci.yml` 中 `Assert MoonBit toolchain version` 步骤，`pages.yml` 与 `consumer-verify.yml` 同）。升级 MoonBit 工具链时需同步更新 CI 断言与本处记录，避免 CI 静默漂移到未验证的编译器版本。
+> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；若与本文档记录的 `0.1.20261119` 不一致，会输出 `::warning::` 提示（不阻断构建）。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以"记录 + 漂移警告"代替硬性钉版。
 
 | 基准项 | Wasm (`mean ± σ`) | Native MSVC (`mean ± σ`) |
 | :--- | ---: | ---: |
