@@ -4,7 +4,7 @@ version = "0.1.0"
 
 import {
   "moonbitlang/async@0.22.10",
-  "CoolrfulDARkness/moontlcp@0.3.1",
+  "CoolrfulDARkness/moontlcp@0.3.2",
 }
 
 preferred_target = "native"
