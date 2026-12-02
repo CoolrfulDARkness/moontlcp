@@ -1,3 +1,9 @@
+// Official test vectors published in GB/T 38635-2020 Appendix A (SM9
+// Parts 2/3/4) drive the end-to-end facade tests in this file, solely for
+// byte-for-byte conformance verification of this repository's pure MoonBit
+// implementation. Source standards and vector provenance are documented in
+// THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 fn must_hex(hex : String) -> Bytes {
   match @sm9.hex_to_bytes(hex) {

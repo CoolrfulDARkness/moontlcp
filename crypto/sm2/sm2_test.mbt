@@ -1,3 +1,10 @@
+// Official test vectors published in GB/T 32918.2/.3/.4-2016 Appendix A
+// (SM2 Parts 2-4: digital signature, key exchange, public-key encryption)
+// are embedded in this file solely for byte-for-byte conformance
+// verification of this repository's pure MoonBit implementation. Source
+// standard and vector provenance are documented in THIRD_PARTY_NOTICES.md
+// (Section 2).
+
 ///|
 fn to_hex(data : Bytes) -> String {
   let digits = "0123456789abcdef"

@@ -1,3 +1,9 @@
+// Official test vectors published in GB/T 32905-2016 Appendix A (SM3) and
+// GB/T 38635.1-2020 (SM9 Part 1: H1/H2/KDF/MAC) are embedded in this file
+// solely for byte-for-byte conformance verification of this repository's
+// pure MoonBit implementation. Source standards and vector provenance are
+// documented in THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 let bn256_n_hex : String = "B640000002A3A6F1D603AB4FF58EC74449F2934B18EA8BEEE56EE19CD69ECF25"
 

@@ -1,3 +1,10 @@
+// Official test values published in GB/T 38635-2020 (SM9: generators per
+// Part 5, and Appendix A scalar-multiplication vectors for Parts 2/3/4)
+// are embedded in this file solely for byte-for-byte conformance
+// verification of this repository's pure MoonBit implementation. Source
+// standards and vector provenance are documented in THIRD_PARTY_NOTICES.md
+// (Section 2).
+
 ///|
 fn hex_nibble(c : Byte) -> Int32 {
   let v = c.to_int()

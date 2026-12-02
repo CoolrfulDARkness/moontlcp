@@ -1,3 +1,9 @@
+// Official test vectors published in GB/T 38635.2-2020 Appendix A (SM9
+// Part 2 digital signature: P_pub-s, ds_A, message, signature) are
+// embedded in this file solely for byte-for-byte conformance verification
+// of this repository's pure MoonBit implementation. Source standard and
+// vector provenance are documented in THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 fn must_hex(hex : String) -> Bytes {
   match @sm3.hex_to_bytes(hex) {

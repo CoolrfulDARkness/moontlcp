@@ -1,3 +1,9 @@
+// The official GB/T 38635.2-2020 Appendix A pairing check value (g^r == w
+// in Fp12) is embedded in this file solely for byte-for-byte conformance
+// verification of this repository's pure MoonBit implementation. Source
+// standard and vector provenance are documented in THIRD_PARTY_NOTICES.md
+// (Section 2).
+
 ///|
 fn hex_nibble(c : Byte) -> Int32 {
   let v = c.to_int()

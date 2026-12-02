@@ -30,6 +30,8 @@ All cryptographic primitives, wire formats, ASN.1 structures, and official test 
 | **IETF RFC 6979** | Deterministic Usage of DSA and ECDSA | `crypto/sm2` deterministic signing nonce derivation |
 | **ITU-T X.690 & IETF RFC 5280** | ASN.1 Strict DER & X.509 v3 Certificate Profile | `x509/der/` Strict DER parser/encoder & `x509/` certificate chain verifier |
 
+**Official test vector provenance**: official test vectors published in the GB/T standards (GB/T 32905-2016 Appendix A, GB/T 32907-2016 Appendix A, GB/T 32918-2016 Appendix A, GB/T 38635-2020 Appendix A) and in IETF RFC 8998 Appendix A.1 are embedded in this repository's `*_test.mbt` files (including `examples/consumer/smoke_test.mbt`) solely for byte-for-byte conformance verification of this clean-room implementation. Every vector-bearing test file carries a header identifying its source standard. The RFC 8998 vector is a Code Component extracted from an IETF RFC document: Copyright (c) 2021 IETF Trust and the persons identified as authors of the code. All rights reserved.; it is redistributed under the Revised BSD License per Sections 4.c/4.e of the IETF Trust Legal Provisions (per-file header, `crypto/sm4/sm4_test.mbt`). The GB/T standards are published by the Standardization Administration of China; the embedded GB/T vectors are used exclusively for the conformance-verification purpose stated above.
+
 ---
 
 ## 3. External Interoperability Tools & Reference Implementations (Not Bundled)
@@ -41,7 +43,7 @@ The following open-source projects were used strictly for external interoperabil
    - **Relationship**: Invoked externally as a subprocess exclusively by the developer/CI test script [`harness/interop_openssl.py`](harness/interop_openssl.py) to perform live 8/8 bidirectional byte-level verification of SM3, SM4-CBC, SM4-CTR, SM2 DER signatures, SM2 ASN.1 `SM2Cipher`, and X.509 v3 SM2 dual-certificate chains. No OpenSSL source code or binaries are included in this repository.
 
 2. **gotlcp (`gitee.com/Trisia/gotlcp`)**
-   - **License**: Apache License 2.0
+   - **License**: MIT (repository `LICENSE`, Copyright (c) 2022 Quan Guanyu); the upstream repository also ships a MulanPSL license file (`MulanLICENSE.txt`)
    - **Relationship**: Consulted purely as an open-source reference when cross-checking GM/T 0024-2014 / GB/T 38636-2020 wire-format ambiguities (such as static `ECC_SM4_*` `ServerKeyExchange` framing and cipher suite wire IDs). Zero code was copied, ported, or translated from `gotlcp`.
 
 ---

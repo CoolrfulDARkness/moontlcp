@@ -1,3 +1,23 @@
+// Official test vectors embedded in this file:
+// - GB/T 32907-2016 Appendix A SM4 single-block and 1,000,000-iteration
+//   vectors, and GB/T 38635.4-2020 Appendix A.3 SM4-ECB-PKCS#7 vector —
+//   used solely for byte-for-byte conformance verification of this
+//   repository's pure MoonBit implementation (provenance documented in
+//   THIRD_PARTY_NOTICES.md, Section 2).
+// - IETF RFC 8998 Appendix A.1 SM4-GCM official test vector (June 2021) —
+//   a Code Component extracted from IETF RFC 8998:
+//   Copyright (c) 2021 IETF Trust and the persons identified as authors
+//   of the code. All rights reserved.
+//
+//   Redistribution and use in source and binary forms, with or without
+//   modification, is permitted pursuant to, and subject to the license
+//   terms contained in, the Revised BSD License set forth in Section 4.c
+//   of the IETF Trust's Legal Provisions Relating to IETF Documents
+//   (https://trustee.ietf.org/license-info).
+//
+//   This code is derived from IETF RFC 8998. Please reproduce this note
+//   if possible.
+
 ///|
 fn from_hex(s : String) -> Bytes {
   let n = s.length() / 2

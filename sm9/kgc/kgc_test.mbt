@@ -1,3 +1,9 @@
+// Official KGC test vectors published in GB/T 38635.2/.3/.4-2020
+// Appendix A (P_pub, H1, ds_A/de_A/de_B, Q_A/Q_B, g) are embedded in this
+// file solely for byte-for-byte conformance verification of this
+// repository's pure MoonBit implementation. Source standards and vector
+// provenance are documented in THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 fn must_hex(hex : String) -> Bytes {
   match @sm3.hex_to_bytes(hex) {

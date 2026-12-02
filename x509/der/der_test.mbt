@@ -1,3 +1,10 @@
+// The SM2 SubjectPublicKeyInfo `AlgorithmIdentifier` exact DER bytes and
+// OIDs checked in this file follow GM/T 0015-2023 / GM/T 0009-2023 (SM2
+// application specification) and ITU-T X.690; they are used solely for
+// conformance verification of this repository's pure MoonBit
+// implementation. Source standards are documented in THIRD_PARTY_NOTICES.md
+// (Section 2).
+
 ///|
 fn to_hex(data : Bytes) -> String {
   let digits = "0123456789abcdef"

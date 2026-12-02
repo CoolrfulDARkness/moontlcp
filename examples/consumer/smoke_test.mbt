@@ -1,3 +1,9 @@
+// The SM3 test vector ("abc") embedded in this file is published in
+// GB/T 32905-2016 Appendix A and is used solely for conformance
+// verification of the published `CoolrfulDARkness/moontlcp` package.
+// Source standard and vector provenance are documented in the
+// repository's THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 /// External published-package smoke tests consuming `CoolrfulDARkness/moontlcp`
 /// directly from `mooncakes.io`.

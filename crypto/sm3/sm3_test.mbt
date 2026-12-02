@@ -1,3 +1,9 @@
+// Official test vectors published in GB/T 32905-2016 Appendix A (SM3
+// Cryptographic Hash Algorithm) are embedded in this file solely for
+// byte-for-byte conformance verification of this repository's pure
+// MoonBit implementation. Source standard and vector provenance are
+// documented in THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 fn to_hex(data : Bytes) -> String {
   let digits = "0123456789abcdef"
