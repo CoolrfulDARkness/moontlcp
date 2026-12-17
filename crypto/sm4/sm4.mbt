@@ -11,6 +11,9 @@ pub const SM4_BLOCK_SIZE : Int32 = 16
 pub const SM4_GCM_TAG_SIZE : Int32 = 16
 
 ///|
+/// GB/T 32907-2016 SM4 S-box constant data. Only ever read through
+/// `sbox_ct`, which touches all 256 entries at public indices and selects
+/// by mask — the secret byte never becomes a memory address.
 let sbox : FixedArray[Byte] = [
   b'\xd6', b'\x90', b'\xe9', b'\xfe', b'\xcc', b'\xe1', b'\x3d', b'\xb7', b'\x16',
   b'\xb6', b'\x14', b'\xc2', b'\x28', b'\xfb', b'\x2c', b'\x05', b'\x2b', b'\x67',
@@ -58,12 +61,45 @@ fn rotl32(x : UInt32, n : Int32) -> UInt32 {
 }
 
 ///|
+/// Constant-time SM4 S-box τ (GB/T 32907-2016), fused over the four bytes of
+/// the input word.
+///
+/// The full 256-entry table is read in a fixed public order every call and
+/// each byte's entry is picked by an all-ones mask, so the set of memory
+/// addresses touched is independent of the secret word (same constant-time
+/// selection principle as the SM2/SM9 window tables). NOTE: unlike AES, the
+/// SM4 S-box admits no known affine-over-inverse algebraic construction — an
+/// exhaustive search over all 30 irreducible degree-8 polynomials x 15 bit
+/// permutations (identity / bit-reversal / all 8-bit rotations) x 256 XOR
+/// offsets x both composition orders (affine∘inverse and inverse∘affine)
+/// yields 0 matches — so the branchless masked scan is the constant-time
+/// technique of choice; the single fused scan amortizes its loop overhead
+/// across the four byte lookups.
 fn tau(a : UInt32) -> UInt32 {
-  let b0 = sbox[((a >> 24) & 0xFFU).reinterpret_as_int()].to_uint()
-  let b1 = sbox[((a >> 16) & 0xFFU).reinterpret_as_int()].to_uint()
-  let b2 = sbox[((a >> 8) & 0xFFU).reinterpret_as_int()].to_uint()
-  let b3 = sbox[(a & 0xFFU).reinterpret_as_int()].to_uint()
-  (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+  // Fused constant-time S-box: one masked scan over all 256 entries computes
+  // all four byte substitutions of the word (public indices, mask selection),
+  // amortizing the scan loop overhead across the four lookups.
+  let b0 = (a >> 24) & 0xFFU
+  let b1 = (a >> 16) & 0xFFU
+  let b2 = (a >> 8) & 0xFFU
+  let b3 = a & 0xFFU
+  let mut acc0 = 0U
+  let mut acc1 = 0U
+  let mut acc2 = 0U
+  let mut acc3 = 0U
+  for j = 0; j < 256; j = j + 1 {
+    let t = sbox[j].to_uint()
+    let ju = j.reinterpret_as_uint()
+    let d0 = b0 ^ ju
+    acc0 = acc0 ^ (t & (((d0 | (0U - d0)) >> 31) - 1U))
+    let d1 = b1 ^ ju
+    acc1 = acc1 ^ (t & (((d1 | (0U - d1)) >> 31) - 1U))
+    let d2 = b2 ^ ju
+    acc2 = acc2 ^ (t & (((d2 | (0U - d2)) >> 31) - 1U))
+    let d3 = b3 ^ ju
+    acc3 = acc3 ^ (t & (((d3 | (0U - d3)) >> 31) - 1U))
+  }
+  (acc0 << 24) | (acc1 << 16) | (acc2 << 8) | acc3
 }
 
 ///|

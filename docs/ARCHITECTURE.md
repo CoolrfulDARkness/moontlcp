@@ -155,7 +155,7 @@ flowchart TD
 
 ## 3. 安全与恒定时间防御设计
 
-1. **恒定时间底层原语（`crypto/ct`）**：所有敏感比较、选择、掩码与清零均走无分支位运算，TLCP 与 SM9 统一复用。
-2. **SM2 & SM9 恒定时间椭圆曲线防御**：SM2 采用 4-bit 固定窗口恒定时间标量乘 + RFC 6979 确定性签名；SM9 对 `G1`/`G2` 标量乘、320-bit `H1`/`H2` 模约简及 `G2` 子群检验（`is_in_subgroup`）全路径防御 wrong-twist 与 cofactor 攻击。
-3. **Record 层抗 Lucky13 与 SM9 抗 IND-CCA2 / Padding Oracle**：TLCP CBC 解密执行恒定时间填充检查 + 固定窗口 MAC 提取 + SM3 压缩块差值对齐；SM9 `decrypt` 与 `crypto/sm4::ecb_decrypt_pkcs7` 执行恒定时间 `C3` MAC、非零 `K1` 及 PKCS#7 校验，统一错误出口杜绝侧信道区分。
+1. **恒定时间底层原语（`crypto/ct`）**：所有敏感比较、选择、掩码与清零均走无分支位运算，TLCP 与 SM9 统一复用。**SM4 S-box 采用全表恒定时间掩码选择**：256 项 S-box 仅按公开循环下标读取、按掩码选取，内存访问集合与秘密字节无关（SM4 官方未发布任何仿射-求逆代数构造，穷举扫描证实不存在，故采用掩码全扫描而非 AES 式 GF 算术链）；SM2/SM9 窗口标量乘表同样只按公开下标读取并以 `ct_select` 掩码选取。逐访问点的完整审计对照见 [`docs/CONSTANT_TIME.md`](CONSTANT_TIME.md)。
+2. **SM2 & SM9 恒定时间椭圆曲线防御**：SM2 采用 4-bit 固定窗口恒定时间标量乘（访问集合与秘密无关）+ **控制流全程统一**（无秘密早退分支：`k==0`/无穷远经主循环自然归约；倍点/仿射转换/退化情形全部无分支掩码选择；`raw_sub` 无分支借位；模约简固定迭代掩码化）+ RFC 6979 确定性签名；SM9 对 `G1`/`G2` 标量乘、320-bit `H1`/`H2` 模约简及 `G2` 子群检验（`is_in_subgroup`）全路径防御 wrong-twist 与 cofactor 攻击。
+3. **Record 层抗 Lucky13 与 SM9 抗 IND-CCA2 / Padding Oracle**：TLCP CBC 解密执行恒定时间填充检查 + 固定窗口 MAC 提取 + SM3 压缩块差值对齐；SM9 `decrypt` 与 `crypto/sm4::ecb_decrypt_pkcs7` 执行恒定时间 `C3` MAC、非零 `K1` 及 PKCS#7 校验（校验自身亦无秘密相关分支），统一错误出口杜绝侧信道区分。
 4. **Strict DER & Fail-Closed 状态机**：严格按 ITU-T X.690 唯一 DER 解码，基于原始 `tbs_der` 验签；TLCP 任何非法状态跳转、版本降级或标签篡改均立即下发 Fatal Alert 并永久锁死 `Failed` 态。

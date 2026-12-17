@@ -1,7 +1,8 @@
 ///|
 /// GB/T 32918-2016 SM2 elliptic curve (sm2p256v1) point arithmetic in
 /// Jacobian projective coordinates with constant-time 4-bit windowed scalar
-/// multiplication and Shamir's trick for verification.
+/// multiplication (all table reads at public indices, per-nibble masked
+/// selection) and Shamir's trick for public-data verification.
 
 ///|
 /// SM2 curve parameter a = p - 3
@@ -116,25 +117,28 @@ fn point_decompress(x : U256, want_odd : Bool) -> AffinePoint? {
 }
 
 ///|
-/// Converts a Jacobian point to affine coordinates.
+/// Constant-time conversion from Jacobian to affine coordinates: the formula
+/// runs unconditionally and the point-at-infinity outcome is selected by mask.
 fn jac_to_affine(p : JacPoint) -> AffinePoint {
-  if p.is_inf != 0U || u256_is_zero(p.z) {
-    return { x: u256_zero(), y: u256_zero(), is_inf: true, }
-  }
+  let inf_cond = (p.is_inf & 1U) | u256_is_zero_u32(p.z)
   let z_inv = fe_inv(p.z)
   let z_inv2 = fe_sqr(z_inv)
   let z_inv3 = fe_mul(z_inv2, z_inv)
   let x = fe_mul(p.x, z_inv2)
   let y = fe_mul(p.y, z_inv3)
-  { x, y, is_inf: false, }
+  {
+    x: u256_ct_select(inf_cond, u256_zero(), x),
+    y: u256_ct_select(inf_cond, u256_zero(), y),
+    is_inf: inf_cond != 0U,
+  }
 }
 
 ///|
-/// Jacobian point doubling optimized for a = -3 (mod p): 3M + 5S.
+/// Constant-time Jacobian point doubling (a = -3 optimized: 3M + 5S).
+/// The doubling formula is computed unconditionally and the point-at-infinity
+/// / y == 0 outcome is selected by mask, so control flow never depends on the
+/// (potentially secret) point being doubled.
 fn jac_double(p : JacPoint) -> JacPoint {
-  if p.is_inf != 0U || u256_is_zero(p.y) {
-    return jac_inf()
-  }
   let delta = fe_sqr(p.z)
   let gamma = fe_sqr(p.y)
   let beta = fe_mul(p.x, gamma)
@@ -147,7 +151,9 @@ fn jac_double(p : JacPoint) -> JacPoint {
   let gamma2 = fe_sqr(gamma)
   let gamma2_8 = fe_double(fe_double(fe_double(gamma2)))
   let y3 = fe_sub(fe_mul(alpha, fe_sub(beta4, x3)), gamma2_8)
-  { x: x3, y: y3, z: z3, is_inf: 0U, }
+  let general : JacPoint = { x: x3, y: y3, z: z3, is_inf: 0U, }
+  let inf_cond = (p.is_inf & 1U) | u256_is_zero_u32(p.y)
+  jac_ct_select(inf_cond, jac_inf(), general)
 }
 
 ///|
@@ -162,8 +168,10 @@ fn jac_add(p : JacPoint, q : JacPoint) -> JacPoint {
   let h = fe_sub(u2, u1)
   let r = fe_sub(s2, s1)
 
-  let h_zero = if u256_is_zero(h) { 1U } else { 0U }
-  let r_zero = if u256_is_zero(r) { 1U } else { 0U }
+  // Degenerate-case flags derived branchlessly from the (secret-dependent)
+  // intermediate values; all selections go through jac_ct_select.
+  let h_zero = u256_is_zero_u32(h)
+  let r_zero = u256_is_zero_u32(r)
 
   let h2 = fe_sqr(h)
   let h3 = fe_mul(h2, h)
@@ -190,11 +198,15 @@ fn jac_add(p : JacPoint, q : JacPoint) -> JacPoint {
 
 ///|
 /// Constant-time 4-bit fixed-window scalar multiplication `k * P`.
+///
+/// Memory access pattern: the 16-entry precomputed table is only ever read at
+/// the public loop index `j` (all 16 entries, every nibble) and the per-nibble
+/// selection is performed by `jac_ct_select` masks, so the set of addresses
+/// touched is independent of the secret scalar. Control flow is uniform: there
+/// is no early return on `k == 0` or `P == O` — the main loop yields the point
+/// at infinity for both, so the execution profile is identical for every input.
 fn scalar_mul(k : U256, p : AffinePoint) -> AffinePoint {
-  if p.is_inf || u256_is_zero(k) {
-    return { x: u256_zero(), y: u256_zero(), is_inf: true, }
-  }
-  // Precompute table[i] = i * P for i in 0..15
+  // Precompute table[i] = i * P for i in 0..15 (public loop indices)
   let table : FixedArray[JacPoint] = FixedArray::make(16, jac_inf())
   let p_jac = jac_from_affine(p)
   table[1] = p_jac

@@ -96,6 +96,16 @@ fn u256_is_zero(a : U256) -> Bool {
 }
 
 ///|
+/// Branchless zero test as a 0/1 mask (no data-dependent branch).
+fn u256_is_zero_u32(a : U256) -> UInt32 {
+  let mut acc = 0U
+  for i = 0; i < 8; i = i + 1 {
+    acc = acc | a.limbs[i]
+  }
+  @ct.ct_is_zero_u32(acc)
+}
+
+///|
 fn u256_eq(a : U256, b : U256) -> Bool {
   let mut diff = 0U
   for i = 0; i < 8; i = i + 1 {
@@ -191,6 +201,8 @@ fn raw_add(
 
 ///|
 /// Subtracts `b` from `a` (8 limbs) and returns `(result, borrow_out)` where borrow is 0U or 1U.
+/// Branchless: the per-limb borrow is derived arithmetically, so control flow
+/// never depends on the (potentially secret) operand values.
 fn raw_sub(
   a : FixedArray[UInt32],
   b : FixedArray[UInt32],
@@ -200,13 +212,10 @@ fn raw_sub(
   for i = 0; i < 8; i = i + 1 {
     let ai = a[i].to_uint64()
     let bi = b[i].to_uint64() + borrow
-    if ai >= bi {
-      out[i] = (ai - bi).to_uint()
-      borrow = 0UL
-    } else {
-      out[i] = ((1UL << 32) + ai - bi).to_uint()
-      borrow = 1UL
-    }
+    // full = ai + 2^32 - bi in [0, 2^33): top bit of full>>32 is the inverted borrow
+    let full = ai + 0x1_0000_0000UL - bi
+    out[i] = (full & 0xFFFFFFFFUL).to_uint()
+    borrow = 1UL - (full >> 32)
   }
   (out, borrow.to_uint())
 }
@@ -244,7 +253,8 @@ fn fe_is_canonical(a : U256) -> Bool {
 fn fe_add(a : U256, b : U256) -> U256 {
   let (sum, carry) = raw_add(a.limbs, b.limbs)
   let (sub, borrow) = raw_sub(sum, sm2_p)
-  let use_sub = if carry != 0U || borrow == 0U { 1U } else { 0U }
+  // use_sub = (carry != 0 || borrow == 0), computed branchlessly
+  let use_sub = (@ct.ct_is_zero_u32(carry) ^ 1U) | (1U - borrow)
   u256_ct_select(use_sub, { limbs: sub, }, { limbs: sum, })
 }
 
@@ -257,12 +267,8 @@ fn fe_sub(a : U256, b : U256) -> U256 {
 
 ///|
 fn fe_neg(a : U256) -> U256 {
-  if u256_is_zero(a) {
-    u256_zero()
-  } else {
-    let (diff, _) = raw_sub(sm2_p, a.limbs)
-    { limbs: diff, }
-  }
+  let (diff, _) = raw_sub(sm2_p, a.limbs)
+  u256_ct_select(u256_is_zero_u32(a), u256_zero(), { limbs: diff, })
 }
 
 ///|
@@ -337,18 +343,31 @@ fn fe_reduce512(c : FixedArray[UInt32]) -> U256 {
   limbs[7] = (a2 & 0xFFFFFFFFL).reinterpret_as_uint64().to_uint()
   let mut carry = a2 >> 32
 
-  let mut cur = limbs
-  while carry < 0L {
-    let (added, c_out) = raw_add(cur, sm2_p)
-    cur = added
-    carry = carry + c_out.to_uint64().reinterpret_as_int64()
+  // Fixed-iteration constant-time finalization: the old data-dependent
+  // `while carry < 0` / `while carry > 0 || cur >= p` loops leaked the
+  // iteration count of the (secret-dependent) reduction. The carry after the
+  // fold is bounded in [-2, 1], so at most 3 masked conditional additions and
+  // 3 masked conditional subtractions are ever needed; each round performs
+  // identical work regardless of the (secret) intermediate value.
+  let mut cur : U256 = { limbs, }
+  // Phase 1: apply `cur += p` while the folded carry is negative.
+  for _i = 0; _i < 4; _i = _i + 1 {
+    let neg_mask = (carry.reinterpret_as_uint64() >> 63).to_uint()
+    let (added, c_out) = raw_add(cur.limbs, sm2_p)
+    cur = u256_ct_select(neg_mask, { limbs: added, }, cur)
+    carry = carry +
+      c_out.to_uint64().reinterpret_as_int64() * neg_mask.to_int64()
   }
-  while carry > 0L || u256_cmp_arr(cur, sm2_p) >= 0 {
-    let (subbed, b_out) = raw_sub(cur, sm2_p)
-    cur = subbed
-    carry = carry - b_out.to_uint64().reinterpret_as_int64()
+  // Phase 2: apply `cur -= p` while carry > 0 or cur >= p (b_out == 0 means cur >= p).
+  for _i = 0; _i < 4; _i = _i + 1 {
+    let (subbed, b_out) = raw_sub(cur.limbs, sm2_p)
+    let ge = 1U - b_out
+    let carry_pos = ((carry + 1L) >> 1).to_uint()
+    let need = ge | carry_pos
+    cur = u256_ct_select(need, { limbs: subbed, }, cur)
+    carry = carry - b_out.to_uint64().reinterpret_as_int64() * need.to_int64()
   }
-  { limbs: cur, }
+  cur
 }
 
 ///|
@@ -435,7 +454,8 @@ fn sn_reduce_u256(a : U256) -> U256 {
 fn sn_add(a : U256, b : U256) -> U256 {
   let (sum, carry) = raw_add(a.limbs, b.limbs)
   let (sub, borrow) = raw_sub(sum, sm2_n)
-  let use_sub = if carry != 0U || borrow == 0U { 1U } else { 0U }
+  // use_sub = (carry != 0 || borrow == 0), computed branchlessly
+  let use_sub = (@ct.ct_is_zero_u32(carry) ^ 1U) | (1U - borrow)
   u256_ct_select(use_sub, { limbs: sub, }, { limbs: sum, })
 }
 
@@ -480,7 +500,9 @@ fn sn_mont_mul(a : U256, b : U256) -> U256 {
     res[i] = t[i].to_uint()
   }
   let (sub, borrow) = raw_sub(res, sm2_n)
-  let use_sub = if t[8] != 0UL || borrow == 0U { 1U } else { 0U }
+  // use_sub = (t[8] != 0 || borrow == 0), computed branchlessly
+  let t8_nz = ((t[8] | (0UL - t[8])) >> 63).to_uint()
+  let use_sub = t8_nz | (1U - borrow)
   u256_ct_select(use_sub, { limbs: sub, }, { limbs: res, })
 }
 

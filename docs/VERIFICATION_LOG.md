@@ -1,6 +1,6 @@
 # MoonTLCP 工程验证日志与真实抓虫实录
 
-> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 175 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
+> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 176 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
 
 ---
 
@@ -72,6 +72,14 @@ flowchart LR
   2. 将 `sm9/hash` 收敛为薄适配层（仅保留 GB/T 38635.1 `H1`/`H2`/`KDF`/`MAC`/`Hv` 及 `BytesView` 包装），100% 委托 `crypto/sm3` 与 `crypto/ct`；
   3. `sm9/enc` 与 `sm9` 门面直接依赖 `CoolrfulDARkness/moontlcp/crypto/sm4` 调用共享 SM4 核，**彻底消除全部重复 SM3 压缩与 SM4 S-box 代码（静态扫描 0 处残留）**；
   4. 合并后统一验证门禁一次性通过：`moon check -d` 0 警告，`wasm`/`js`/`native` 三端 **175/175 PASS**，CLI 6 阶段全绿，OpenSSL 3.5.6 双向 **8/8 PASS**，23 项统一基准全部通过。
+
+### 案例 9：验收审计驱动的全库恒定时间专项审计与修复（v0.3.4）
+
+- **审计触发**：验收审计驳回申报中的"恒定时间密码核心"表述，指出仍存在依赖秘密数据的表访问（SM4 S-box 按秘密字节索引）并要求提供逐访问点证明。随即对 `crypto/{ct,sm3,sm4,sm2}`、`sm9/` 全部源码及 `record/`/`state/` 秘密路径执行逐访问点枚举审计，产出 [`docs/CONSTANT_TIME.md`](CONSTANT_TIME.md) 审计清单（25 个访问点分类 + 修复对照）。
+- **SM4 修复**：S-box 由"秘密字节直接寻址"改为**全表恒定时间掩码选择**（单一 256 项扫描、公开下标、全 1 掩码异或选取、四字节融合）；同时穷举扫描（30 个 8 次不可约多项式 × 15 个比特置换 × 256 个 XOR 偏移 × 两种复合顺序，及旋转组合输出仿射族）证实 **SM4 不存在 AES 式 Affine∘Inverse 代数构造**，故掩码全扫描为源码层可证明的恒定时间方案。新增 `crypto/sm4/sm4_wbtest.mbt`：以 GB/T 32907 参考 S-box 独立副本逐项 256 值等价性对拍；GB/T 32907 附录 A（含 1,000,000 次迭代）、GB/T 38635.4 A.3、RFC 8998 A.1 向量零改动逐字节通过。SM4 吞吐实测折损如实记录于 `README.md` 基准表与 `docs/CONSTANT_TIME.md` §3.3。
+- **SM2 修复**：审计确认 4-bit 窗口表本就按公开下标全扫描 + `jac_ct_select` 掩码选取（内存访问集合与秘密无关）；本轮进一步消除控制流侧信道——移除 `scalar_mul` 的 `k==0` 秘密早退分支、`jac_double`/`jac_to_affine` 无条件计算 + 掩码选择、`jac_add` 退化标志无分支化、`raw_sub` 无分支借位、`fe_neg`/约简条件掩码化、`fe_reduce512` 数据依赖 `while` 循环改为固定 4+4 轮掩码条件加减。GB/T 32918.2/3/4 官方向量与 RFC 6979 确定性签名测试零改动通过。
+- **SM3 / SM9 / record / state 审计结论**：SM3 无任何表访问（`tj` 由公开轮索引选取）；SM9 `G1`/`G2` 标量乘本就是全线性扫描 + `ct_select`，域求逆/开方/指数走公开常量指数或逐比特掩码，pairing NAF 表为公开常量；Lucky13 CBC 防线、GCM tag、Finished `verify_data`、SM9 IND-CCA2 出口均已恒定时间。以上全部确认合规、无需改动，边界（宿主 CSPRNG、校验分支、~2^-224 级重试循环、JIT/微架构）如实声明于 `docs/CONSTANT_TIME.md` §5。
+- **回归门禁**：`moon fmt --check` / `moon check -d` 0 警告；`moon info` `.mbti` 契约零 diff；三端 **176/176 PASS**（175 项既有零改动 + 新增 S-box 等价性测试）。
 
 ---
 

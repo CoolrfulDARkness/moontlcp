@@ -4,6 +4,7 @@
 
 ## `v0.4.0`：热点加速、Tongsuo 生产互操作与形式化边界验证
 - [ ] 对 `crypto/sm4`、`crypto/sm3` 与 `sm9/pairing` 开展跨后端热点剖析，评估 Wasm `v128` SIMD / Native 向量化加速路径，并保留标量参考实现及逐位一致性回归测试；
+- [ ] 评估恒定时间保形加速：SM4 掩码全扫描 S-box 的 bitsliced / SIMD 掩码表实现（消除逐字节 256 项扫描的吞吐代价，见 `docs/CONSTANT_TIME.md` §3.3），维持"无秘密相关地址与分支"的硬性约束；
 - [ ] 推进独立代理模块与 Tongsuo / BabaSSL 的长连接高并发双向互操作压测及背压稳定性验证；
 - [ ] 发布对标 OpenSSL / GmSSL 的吞吐与 `.wasm` KB 级产物尺寸对比报告；
 - [ ] 为 Strict ASN.1 DER 长度解码、Record 16KB 分片重组与无状态解剖边界补充属性测试（PBT）及 `moon prove` 边界验证。

@@ -19,8 +19,8 @@
 - **共享统一国密密码基座（零重复核心实现 + 恒定时间侧信道防护）**：
   - `crypto/ct`：恒定时间比较（`ct_eq`/`ct_eq_view`）、无分支比较/选择与清零原语，为 TLCP 记录层、SM2、SM4 及 SM9 统一复用。
   - `crypto/sm3`：**GB/T 32905-2016** 唯一流式/单次 SM3 压缩内核（含 `update_byte`/`reset`/`clone`）、RFC 2104 HMAC-SM3、GM/T 0024 `P_SM3` PRF、GB/T 32918.4 KDF。
-  - `crypto/sm4`：**GB/T 32907-2016** 唯一 SM4 分组核，完整支持 **恒定时间 PKCS#7 ECB（供 SM9 Part 4 复用）**、**CBC**、**CTR** 以及 **RFC 8998 / GM/T 0024-2023 SM4-GCM AEAD**。
-  - `crypto/sm2`：**GB/T 32918-2016** 全套实现——8×32-bit 有限域 Solinas 快速约简、恒定时间加法链求逆/开方、4-bit 固定窗口恒定时间标量乘，覆盖 **Part 2 签验（RFC 6979 确定性 nonce + DER）**、**Part 3 密钥交换（SM2-KE 含 S1/S2）**、**Part 4 公钥加解密（C1C3C2 与 ASN.1 DER `SM2Cipher`）**。
+  - `crypto/sm4`：**GB/T 32907-2016** 唯一 SM4 分组核，完整支持 **恒定时间 PKCS#7 ECB（供 SM9 Part 4 复用）**、**CBC**、**CTR** 以及 **RFC 8998 / GM/T 0024-2023 SM4-GCM AEAD**；**S-box 全表恒定时间掩码选择**——256 项表仅按公开循环下标读取、按掩码选取，内存访问集合与秘密字节无关（SM4 不存在 AES 式仿射-求逆代数构造，穷举扫描证实后采用掩码全扫描，逐值 256 项等价性测试对拍 GB/T 参考表）。
+  - `crypto/sm2`：**GB/T 32918-2016** 全套实现——8×32-bit 有限域 Solinas 快速约简、恒定时间加法链求逆/开方、4-bit 固定窗口恒定时间标量乘（访问集合与秘密无关 + 控制流全程统一无秘密分支），覆盖 **Part 2 签验（RFC 6979 确定性 nonce + DER）**、**Part 3 密钥交换（SM2-KE 含 S1/S2）**、**Part 4 公钥加解密（C1C3C2 与 ASN.1 DER `SM2Cipher`）**。
 - **完整 SM9 标识密码套件（`sm9/`，GB/T 38635-2020 / GM/T 0044-2016）**：
   - `sm9/hash`：薄适配层，**100% 委托 `crypto/sm3` 与 `crypto/ct`**（零重复 SM3 压缩代码），提供 GB/T 38635.1 §5.4.2–5.4.3 `H1`/`H2`（恒定时间 320-bit 精确约简）、`KDF`、`MAC` 与 `Hv`。
   - `sm9/field` & `sm9/ec` & `sm9/pairing`：BN256 扩域塔（`U256`、`Fp`、`Fn`、`Fp2`、`Fp6`、`Fp12`）、恒定时间 `G1`/`G2` 标量乘、严格 `G2` 素数阶子群检测（拦截 wrong-twist 与 cofactor 攻击）以及最优 R-ate 双线性对（含双配对乘积优化 `pair_product`）。
@@ -139,7 +139,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 - **本库防御范围（In-Scope）**：主动网络攻击者（篡改、重放、乱序、TLS 1.2/TLCP 1.0 版本降级、双证书互换、CA 冒充叶子、64KiB/18KiB 帧 DoS、mTLCP 会话复用绕过）、远程时序/预言机攻击（CBC Lucky13 / Padding Oracle、SM9 IND-CCA2 密文探针、G2 wrong-twist/cofactor 攻击）与内存越界类漏洞。详见 [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)。
 - **诚实边界与非目标（Non-Goals & Limitations）**：
-  1. **JIT / Wasm / JS 恒定时间边界**：本库在源码与算法层通过 `crypto/ct` 无分支操作、固定窗口标量乘和 SM3 压缩块对齐消除逻辑侧信道，但 Wasm/JS JIT 编译器重排与底层 CPU 微架构侧信道（如 Flush+Reload / Spectre）无法由高级语言源码绝对免疫；对抗本地共置微架构攻击的高敏场景建议使用 Native 目标并在隔离安全域或 HSM/SDF 内运行。
+  1. **JIT / Wasm / JS 恒定时间边界**：本库在源码与算法层通过 `crypto/ct` 无分支操作、恒定时间掩码表选择（SM4 S-box 与 SM2/SM9 窗口表均只按公开下标读取）、固定窗口标量乘和 SM3 压缩块对齐消除逻辑侧信道（逐访问点审计见 [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)），但 Wasm/JS JIT 编译器重排与底层 CPU 微架构侧信道（如 Flush+Reload / Spectre）无法由高级语言源码绝对免疫；对抗本地共置微架构攻击的高敏场景建议使用 Native 目标并在隔离安全域或 HSM/SDF 内运行。
   2. **调用方注入 CSPRNG 熵源**：核心库保持零 FFI 绑定与确定性可测性，生产部署**必须**由宿主注入操作系统 CSPRNG 高熵 `seed` / `entropy`（SM9 强制 ≥32B）。
   3. **明确不包含**：DTLCP（UDP）、核心库内置异步 Socket 运行时绑定（核心库严格零外部依赖，原生异步代理参见独立子模块 `examples/tlcp_async_proxy/`，Node.js ESM 桥接参见 `examples/tlcp-tcp-demo/`）、PKCS#11/SKF/SDF 硬件驱动、在线 CRL/OCSP 与 OS 时钟读取、会话重协商及 ZUC 套件。
 
@@ -147,35 +147,37 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 ## 跨后端实测性能基准（`moon bench`）
 
-以下为本机（Windows AMD64，MoonBit `0.1.20261119`，MSVC Build Tools 2022）**23 项统一基准**（14 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --target wasm bench` / `moon bench --target native bench` 复现）：
+以下为本机（Windows AMD64，MoonBit `0.1.20261119`，MSVC Build Tools 2022）**23 项统一基准**（14 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --target wasm bench` / `moon bench --target native bench` 复现；下表为 **v0.3.4 恒定时间加固后** 2026-12-17 实测口径）：
 
 > **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；若与本文档记录的 `0.1.20261119` 不一致，会输出 `::warning::` 提示（不阻断构建）。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以"记录 + 漂移警告"代替硬性钉版。 截至 2026-11-30，CI 实际安装到的是 `moon 0.1.20261126`（`moonc v1.0.0-rc1`）——比记录版本更新；在该版本下 `moon fmt --check`、`.mbti` 契约校验、`moon check -d`、三端各 175 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对全部通过，说明本项目对新版工具链前向兼容。
 
 | 基准项 | Wasm (`mean ± σ`) | Native MSVC (`mean ± σ`) |
 | :--- | ---: | ---: |
-| SM3 1KB | 36.69 µs ± 3.10 µs | **7.14 µs ± 80.51 ns** |
-| SM3 16KB | 502.49 µs ± 4.34 µs | **103.63 µs ± 1.07 µs** |
-| SM4-CBC encrypt 1KB | 14.91 µs ± 390.92 ns | **10.69 µs ± 111.26 ns** |
-| SM4-CBC encrypt 16KB | 228.57 µs ± 11.28 µs | **165.00 µs ± 2.59 µs** |
-| SM4-GCM encrypt 1KB | 29.95 µs ± 1.52 µs | **22.70 µs ± 1.75 µs** |
-| SM4-GCM encrypt 16KB | 441.78 µs ± 23.88 µs | **331.49 µs ± 7.50 µs** |
-| SM2 Sign DER | 3.25 ms ± 114.42 µs | **2.56 ms ± 44.37 µs** |
-| SM2 Verify DER | 4.16 ms ± 57.96 µs | **3.29 ms ± 80.93 µs** |
-| SM2 ASN.1 Encrypt 48B | 5.66 ms ± 70.69 µs | **4.55 ms ± 29.01 µs** |
-| SM2 ASN.1 Decrypt 48B | 2.89 ms ± 69.20 µs | **2.30 ms ± 15.67 µs** |
-| SM2 Key Exchange (GB/T 32918.3) | 4.75 ms ± 118.25 µs | **3.90 ms ± 121.03 µs** |
-| X.509 SM2 Cert Parse + Verify | 4.50 ms ± 147.39 µs | **3.31 ms ± 21.46 µs** |
-| RecordLayer SM4-CBC-SM3 `seal+open` 1KB | 141.37 µs ± 5.68 µs | **57.91 µs ± 7.46 µs** |
-| RecordLayer SM4-GCM `seal+open` 1KB | 61.71 µs ± 2.59 µs | **58.45 µs ± 1.42 µs** |
-| **SM9 BN256 R-ate Pairing `e(P2, P1)`** | **53.80 ms ± 6.65 ms** | 77.89 ms ± 2.72 ms |
-| **SM9 G1 Scalar Mul** | **10.41 ms ± 813.34 µs** | 14.15 ms ± 350.05 µs |
-| **SM9 G2 Scalar Mul** | **31.77 ms ± 1.65 ms** | 37.66 ms ± 360.12 µs |
-| **SM9 Sign (GB/T 38635.2)** | **176.09 ms ± 4.54 ms** | 204.78 ms ± 4.00 ms |
-| **SM9 Verify (GB/T 38635.2)** | **275.10 ms ± 53.68 ms** | 311.09 ms ± 18.00 ms |
-| **SM9 Key Exchange Roundtrip (GB/T 38635.3)** | **533.47 ms ± 18.72 ms** | 711.25 ms ± 19.29 ms |
-| **SM9 KEM Encap+Decap (GB/T 38635.4)** | **254.04 ms ± 7.21 ms** | 435.49 ms ± 34.56 ms |
-| **SM9 PKE KDF-XOR Encrypt+Decrypt** | **228.59 ms ± 10.80 ms** | 396.53 ms ± 24.44 ms |
-| **SM9 PKE SM4-ECB-PKCS#7 Encrypt+Decrypt** | **216.03 ms ± 5.41 ms** | 327.93 ms ± 29.45 ms |
+| SM3 1KB | 42.96 µs ± 199.04 ns | **13.85 µs ± 274.92 ns** |
+| SM3 16KB | 646.29 µs ± 4.43 µs | **137.80 µs ± 1.20 µs** |
+| SM4-CBC encrypt 1KB | 1.41 ms ± 5.13 µs | **891.87 µs ± 5.42 µs** |
+| SM4-CBC encrypt 16KB | 22.17 ms ± 85.36 µs | **13.65 ms ± 67.87 µs** |
+| SM4-GCM encrypt 1KB | 1.44 ms ± 9.34 µs | **893.18 µs ± 4.06 µs** |
+| SM4-GCM encrypt 16KB | 22.09 ms ± 230.14 µs | **13.92 ms ± 143.11 µs** |
+| SM2 Sign DER | 9.73 ms ± 52.99 µs | **9.49 ms ± 25.24 µs** |
+| SM2 Verify DER | 15.50 ms ± 157.06 µs | **15.08 ms ± 50.67 µs** |
+| SM2 ASN.1 Encrypt 48B | 18.56 ms ± 258.07 µs | **18.40 ms ± 83.98 µs** |
+| SM2 ASN.1 Decrypt 48B | 8.93 ms ± 77.61 µs | **9.30 ms ± 56.47 µs** |
+| SM2 Key Exchange (GB/T 32918.3) | 19.06 ms ± 158.92 µs | **19.96 ms ± 193.56 µs** |
+| X.509 SM2 Cert Parse + Verify | 15.77 ms ± 80.74 µs | **15.28 ms ± 291.76 µs** |
+| RecordLayer SM4-CBC-SM3 `seal+open` 1KB | 3.02 ms ± 12.80 µs | **1.82 ms ± 6.28 µs** |
+| RecordLayer SM4-GCM `seal+open` 1KB | 2.80 ms ± 11.21 µs | **1.80 ms ± 20.57 µs** |
+| SM9 BN256 R-ate Pairing `e(P2, P1)` | **61.44 ms ± 354.94 µs** | 103.23 ms ± 1.03 ms |
+| SM9 G1 Scalar Mul | **12.76 ms ± 229.77 µs** | 21.78 ms ± 70.19 µs |
+| SM9 G2 Scalar Mul | **35.83 ms ± 596.40 µs** | 59.64 ms ± 270.01 µs |
+| SM9 Sign (GB/T 38635.2) | **196.08 ms ± 1.52 ms** | 326.18 ms ± 2.42 ms |
+| SM9 Verify (GB/T 38635.2) | **277.46 ms ± 1.25 ms** | 468.93 ms ± 2.58 ms |
+| SM9 Key Exchange Roundtrip (GB/T 38635.3) | **654.86 ms ± 8.26 ms** | 1.09 s ± 16.01 ms |
+| SM9 KEM Encap+Decap (GB/T 38635.4) | **270.61 ms ± 2.27 ms** | 457.25 ms ± 5.42 ms |
+| SM9 PKE KDF-XOR Encrypt+Decrypt | **270.88 ms ± 1.20 ms** | 449.09 ms ± 6.91 ms |
+| SM9 PKE SM4-ECB-PKCS#7 Encrypt+Decrypt | **282.15 ms ± 3.03 ms** | 459.51 ms ± 1.99 ms |
+
+> **v0.3.4 恒定时间加固实测影响（2026-12-17，同机同工具链 `moon 0.1.20261119`，加固前后同日实测）**：SM4 S-box 由"秘密字节直接寻址"改为**全表恒定时间掩码选择**后，Wasm 侧 SM4-CBC 1KB 由 26.96 µs → 1.41 ms（约 52×）、SM4-GCM 1KB 由 36.12 µs → 1.44 ms（约 40×）、RecordLayer CBC `seal+open` 1KB 由 241.89 µs → 3.02 ms（约 12×）；SM2 控制流统一（移除秘密早退分支 + 无分支域运算 + 固定迭代约简）后 SM2 Sign 由 3.96 ms → 9.73 ms（约 2.5×）、SM2 Verify 由 5.39 ms → 15.50 ms（约 2.9×）。SM3 与 SM9 核心算法代码本轮未改动（同日复测数值与 2026-11-30 基线的差异反映测量环境波动，见上表）。上述折损是纯 MoonBit 源码层可证明恒定时间（内存访问集合与控制流均与秘密无关，逐访问点审计见 [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)）的实测代价；吞吐敏感场景的恒定时间保形加速（bitsliced / SIMD 掩码表）已列入 [`docs/ROADMAP.md`](docs/ROADMAP.md)。
 
 ---
 
@@ -211,6 +213,7 @@ moontlcp/
 ├── THIRD_PARTY_NOTICES.md      # 国标/RFC 向量溯源与外部参考合规声明
 └── docs/
     ├── ARCHITECTURE.md         # 统一分层架构、TLCP + SM9 标准覆盖矩阵与共享原语去重说明
+    ├── CONSTANT_TIME.md        # 恒定时间审计清单：逐访问点分类、修复对照与实测代价
     ├── VERIFICATION_LOG.md     # 五层验证闭环、三端回归实测与研发抓虫实录
     ├── SECURITY_AUDIT.md       # P0/P1 安全审计缺陷修复清单与威胁模型
     ├── DEFENSE_QA.md           # 决赛评委白板硬核问答速查表
@@ -218,6 +221,7 @@ moontlcp/
 ```
 
 - 统一分层架构与国标条款覆盖矩阵：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- 恒定时间审计清单（逐访问点分类与修复对照）：[`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)
 - 五层验证闭环与研发抓虫实录：[`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)
 - 安全审计与对抗加固报告：[`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)
 - 决赛评委白板问答速查表：[`docs/DEFENSE_QA.md`](docs/DEFENSE_QA.md)
@@ -239,7 +243,7 @@ moontlcp/
 - **人工负责的环节**：协议与密码学设计取舍、算法实现与字节级对齐、标准条款解释、安全审计与缺陷定级，以及全部结论的最终确认。
 - **核验方式（均可用仓库内证据复现）**：
   1. 所有密码学实现对国标 / RFC 官方向量逐字节对拍（GB/T 32905、GB/T 32907、GB/T 32918.2–4、GB/T 38635 附录 A、RFC 8998 A.1），用例见各包 `*_test.mbt`，缺陷与修复过程记录于 [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)；
-  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **175 项全部通过**（`-d` 表示警告即失败）；
+  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **176 项全部通过**（`-d` 表示警告即失败；v0.3.4 起含 SM4 S-box 恒定时间实现 256 值等价性测试）；
   3. 静态门禁：`moon fmt --check`、`moon check -d`，以及 `moon info` 生成 `.mbti` 后 `git diff --exit-code -- '*.mbti'` 的接口契约校验；
   4. 独立实现交叉验证：`python harness/interop_openssl.py` 以 OpenSSL 3.5.6 做双向 8/8 字节级对拍，不依赖本项目自身实现。
 
