@@ -153,6 +153,8 @@ def extract_sm2_priv32_hex(tongsuo: str, key_pem: Path) -> str:
 
 def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
     """Generate a fresh SM2 Root CA + dual Server Sign & Enc certs with Tongsuo."""
+    cnf = td / "openssl.cnf"
+    cnf.write_text("[req]\ndistinguished_name = dn\n[dn]\n", encoding="ascii")
     ca_key = td / "ca.key"
     ca_pem = td / "ca.pem"
     ca_der = td / "ca.der"
@@ -173,6 +175,8 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
         [
             tongsuo,
             "req",
+            "-config",
+            str(cnf),
             "-x509",
             "-new",
             "-key",
@@ -200,6 +204,8 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
         [
             tongsuo,
             "req",
+            "-config",
+            str(cnf),
             "-new",
             "-key",
             str(sign_key),
@@ -247,6 +253,8 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
         [
             tongsuo,
             "req",
+            "-config",
+            str(cnf),
             "-new",
             "-key",
             str(enc_key),

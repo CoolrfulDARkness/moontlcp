@@ -232,7 +232,7 @@ jobs:
           cd "$work/Tongsuo-8.4.0"
           ./config --prefix="$HOME/.cache/tongsuo-8.4.0" enable-ntls no-shared no-tests
           make -j"$(nproc)"
-          make install_sw
+          make install_sw install_ssldirs
 
       - name: Verify Tongsuo NTLS support
         run: |
