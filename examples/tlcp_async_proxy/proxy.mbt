@@ -88,23 +88,50 @@ fn ascii_lower(c : Int32) -> Int32 {
 }
 
 ///|
-fn parse_decimal_int(s : String) -> Int32 {
-  let mut acc = 0
-  let mut started = false
+const MAX_HTTP_HEADER_BYTES : Int32 = 65536
+
+///|
+const MAX_HTTP_BODY_BYTES : Int32 = 1048576
+
+///|
+fn sanitize_header_value(s : String) -> String {
+  let sb = StringBuilder()
   for i in 0..<s.length() {
     let c = s[i].to_int()
-    if c == 32 || c == 9 {
-      if started {
-        break
-      }
-      continue
+    if c >= 32 && c != 127 {
+      sb.write_char(c.unsafe_to_char())
     }
-    if c >= 48 && c <= 57 {
-      started = true
-      acc = acc * 10 + (c - 48)
-    } else {
-      break
+  }
+  sb.to_string()
+}
+
+///|
+fn parse_decimal_int_bounded(
+  s : String,
+  max_val : Int32,
+) -> Int32 raise ProxyError {
+  let mut start = 0
+  let mut end = s.length()
+  while start < end && (s[start].to_int() == 32 || s[start].to_int() == 9) {
+    start += 1
+  }
+  while end > start && (s[end - 1].to_int() == 32 || s[end - 1].to_int() == 9) {
+    end -= 1
+  }
+  if start >= end {
+    raise HttpParseError("empty Content-Length value")
+  }
+  let mut acc = 0
+  for i in start..<end {
+    let c = s[i].to_int()
+    if c < 48 || c > 57 {
+      raise HttpParseError("invalid Content-Length character")
     }
+    let digit = c - 48
+    if acc > (max_val - digit) / 10 {
+      raise HttpParseError("Content-Length exceeds maximum allowed size")
+    }
+    acc = acc * 10 + digit
   }
   acc
 }
@@ -156,16 +183,26 @@ fn split_crlf_lines(text : String) -> Array[String] {
 }
 
 ///|
-fn parse_content_length(header_bytes : Bytes) -> Int32? {
-  let text = @utf8.decode(header_bytes[:]) catch { _ => return None }
+fn parse_content_length(header_bytes : Bytes) -> Int32? raise ProxyError {
+  let text = @utf8.decode(header_bytes[:]) catch {
+    _ => raise HttpParseError("invalid UTF-8 in HTTP headers")
+  }
   let lines = split_crlf_lines(text)
+  let mut found : Int32? = None
   for line in lines {
     if starts_with_ci(line, "content-length:") {
       let val = string_slice(line, 15, line.length())
-      return Some(parse_decimal_int(val))
+      let parsed = parse_decimal_int_bounded(val, MAX_HTTP_BODY_BYTES)
+      match found {
+        None => found = Some(parsed)
+        Some(prev) =>
+          if prev != parsed {
+            raise HttpParseError("conflicting duplicate Content-Length headers")
+          }
+      }
     }
   }
-  None
+  found
 }
 
 ///|
@@ -205,6 +242,9 @@ async fn read_http_from_tlcp_server(stream : AsyncTlcpServerStream) -> Bytes? {
     if header_end is None {
       match find_crlf_crlf(buf) {
         Some(end_idx) => {
+          if end_idx > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
           header_end = Some(end_idx)
           let hdr_bytes = Bytes::from_array(buf[:end_idx])
           let cl = match parse_content_length(hdr_bytes) {
@@ -213,11 +253,17 @@ async fn read_http_from_tlcp_server(stream : AsyncTlcpServerStream) -> Bytes? {
           }
           expected_total = Some(end_idx + cl)
         }
-        None => ()
+        None =>
+          if buf.length() > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
       }
     }
     if expected_total is Some(target) && buf.length() >= target {
       return Some(Bytes::from_array(buf[:target]))
+    }
+    if buf.length() > MAX_HTTP_HEADER_BYTES + MAX_HTTP_BODY_BYTES {
+      raise HttpParseError("HTTP message exceeds maximum allowed size")
     }
     match stream.read_app_data() {
       None =>
@@ -240,6 +286,9 @@ async fn read_http_from_tlcp_client(stream : AsyncTlcpClientStream) -> Bytes {
     if header_end is None {
       match find_crlf_crlf(buf) {
         Some(end_idx) => {
+          if end_idx > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
           header_end = Some(end_idx)
           let hdr_bytes = Bytes::from_array(buf[:end_idx])
           match parse_content_length(hdr_bytes) {
@@ -247,11 +296,17 @@ async fn read_http_from_tlcp_client(stream : AsyncTlcpClientStream) -> Bytes {
             None => ()
           }
         }
-        None => ()
+        None =>
+          if buf.length() > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
       }
     }
     if expected_total is Some(target) && buf.length() >= target {
       return Bytes::from_array(buf[:target])
+    }
+    if buf.length() > MAX_HTTP_HEADER_BYTES + MAX_HTTP_BODY_BYTES {
+      raise HttpParseError("HTTP message exceeds maximum allowed size")
     }
     match stream.read_app_data() {
       None => return Bytes::from_array(buf[:])
@@ -272,6 +327,9 @@ async fn read_http_from_tcp(
     if header_end is None {
       match find_crlf_crlf(buf) {
         Some(end_idx) => {
+          if end_idx > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
           header_end = Some(end_idx)
           let hdr_bytes = Bytes::from_array(buf[:end_idx])
           match parse_content_length(hdr_bytes) {
@@ -279,11 +337,17 @@ async fn read_http_from_tcp(
             None => if default_zero_body { expected_total = Some(end_idx) }
           }
         }
-        None => ()
+        None =>
+          if buf.length() > MAX_HTTP_HEADER_BYTES {
+            raise HttpParseError("HTTP headers exceed maximum allowed size")
+          }
       }
     }
     if expected_total is Some(target) && buf.length() >= target {
       return Some(Bytes::from_array(buf[:target]))
+    }
+    if buf.length() > MAX_HTTP_HEADER_BYTES + MAX_HTTP_BODY_BYTES {
+      raise HttpParseError("HTTP message exceeds maximum allowed size")
     }
     match sock.read_some() {
       None =>
@@ -373,11 +437,7 @@ async fn handle_proxy_client(
     enc_priv: config.server_enc_priv,
     cipher_suites: config.cipher_suites,
     require_client_cert: config.require_client_cert,
-    client_trust_anchors: if config.require_client_cert {
-      verified.trust_anchors
-    } else {
-      []
-    },
+    client_trust_anchors: verified.trust_anchors,
     session_store: config.session_store,
     seed: conn_seed,
   }
@@ -417,7 +477,9 @@ async fn handle_proxy_client(
   match tlcp.peer_certs() {
     Some(bundle) =>
       extra_sb.write_string(
-        "X-TLCP-Client-CN: " + bundle.sign_cert.subject_cn + "\r\n",
+        "X-TLCP-Client-CN: " +
+        sanitize_header_value(bundle.sign_cert.subject_cn) +
+        "\r\n",
       )
     None => ()
   }

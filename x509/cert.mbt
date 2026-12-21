@@ -29,6 +29,15 @@ pub(all) struct KeyUsage {
 }
 
 ///|
+const OID_EKU_SERVER_AUTH : String = "1.3.6.1.5.5.7.3.1"
+
+///|
+const OID_EKU_CLIENT_AUTH : String = "1.3.6.1.5.5.7.3.2"
+
+///|
+const OID_EKU_ANY : String = "2.5.29.37.0"
+
+///|
 #derive(Debug, Eq)
 pub struct Certificate {
   raw_der : Bytes
@@ -43,6 +52,10 @@ pub struct Certificate {
   is_ca : Bool
   key_usage : KeyUsage?
   signature_der : Bytes
+  priv issuer_der : Bytes
+  priv subject_der : Bytes
+  priv path_len : UInt64?
+  priv ext_key_usage : Array[String]?
 }
 
 ///|
@@ -87,10 +100,15 @@ fn parse_sig_algorithm(r : @der.DerReader) -> String raise X509Error {
 }
 
 ///|
-/// Parse an X.501 Name (SEQUENCE OF RelativeDistinguishedName) and extract the Common Name (CN).
-fn parse_name_cn(r : @der.DerReader) -> String raise X509Error {
-  let name_body = r.expect_tag(@der.TAG_SEQUENCE) catch {
+/// Parse an X.501 Name (SEQUENCE OF RelativeDistinguishedName) and extract
+/// both the Common Name (CN) and the exact raw DER Name TLV bytes for
+/// RFC 5280 full Distinguished Name matching.
+fn parse_name_cn(r : @der.DerReader) -> (String, Bytes) raise X509Error {
+  let (name_tag, name_body, name_raw) = r.read_tlv_with_raw() catch {
     e => raise map_der_err(e)
+  }
+  if name_tag != @der.TAG_SEQUENCE {
+    raise DerError("expected SEQUENCE for X.501 Name")
   }
   let nr = @der.DerReader::new(name_body)
   let mut cn = ""
@@ -115,7 +133,7 @@ fn parse_name_cn(r : @der.DerReader) -> String raise X509Error {
       }
     }
   }
-  cn
+  (cn, name_raw.to_owned())
 }
 
 ///|
@@ -197,7 +215,9 @@ fn parse_key_usage(ext_val : BytesView) -> KeyUsage raise X509Error {
 }
 
 ///|
-fn parse_basic_constraints(ext_val : BytesView) -> Bool raise X509Error {
+fn parse_basic_constraints(
+  ext_val : BytesView,
+) -> (Bool, UInt64?) raise X509Error {
   let br = @der.DerReader::new(ext_val)
   let seq_body = br.expect_tag(@der.TAG_SEQUENCE) catch {
     e => raise map_der_err(e)
@@ -210,14 +230,66 @@ fn parse_basic_constraints(ext_val : BytesView) -> Bool raise X509Error {
   if ir.peek_tag() == Some(@der.TAG_BOOLEAN) {
     is_ca = ir.read_boolean() catch { e => raise map_der_err(e) }
   }
-  // Optional pathLenConstraint INTEGER
+  // Optional pathLenConstraint INTEGER (RFC 5280 §4.2.1.9: only valid when cA=true)
+  let mut path_len : UInt64? = None
   if !ir.is_empty() {
-    ignore(ir.read_int_u64() catch { e => raise map_der_err(e) })
+    let plen = ir.read_int_u64() catch { e => raise map_der_err(e) }
+    if !is_ca {
+      raise DerError(
+        "pathLenConstraint present when BasicConstraints cA is false",
+      )
+    }
+    path_len = Some(plen)
   }
   ir.expect_end() catch {
     e => raise map_der_err(e)
   }
-  is_ca
+  (is_ca, path_len)
+}
+
+///|
+/// Parse RFC 5280 §4.2.1.12 ExtendedKeyUsage (`SEQUENCE SIZE (1..MAX) OF OBJECT IDENTIFIER`).
+fn parse_ext_key_usage(ext_val : BytesView) -> Array[String] raise X509Error {
+  let er = @der.DerReader::new(ext_val)
+  let seq_body = er.expect_tag(@der.TAG_SEQUENCE) catch {
+    e => raise map_der_err(e)
+  }
+  er.expect_end() catch {
+    e => raise map_der_err(e)
+  }
+  let sr = @der.DerReader::new(seq_body)
+  let oids : Array[String] = []
+  while !sr.is_empty() {
+    let oid = sr.read_oid() catch { e => raise map_der_err(e) }
+    oids.push(oid)
+  }
+  if oids.is_empty() {
+    raise DerError("ExtendedKeyUsage must contain at least one OID")
+  }
+  oids
+}
+
+///|
+fn eku_allows_tls(oids : Array[String]) -> Bool {
+  for i = 0; i < oids.length(); i = i + 1 {
+    let oid = oids[i]
+    if oid == OID_EKU_SERVER_AUTH ||
+      oid == OID_EKU_CLIENT_AUTH ||
+      oid == OID_EKU_ANY {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn str_array_contains(arr : Array[String], target : String) -> Bool {
+  for i = 0; i < arr.length(); i = i + 1 {
+    if arr[i] == target {
+      return true
+    }
+  }
+  false
 }
 
 ///|
@@ -276,7 +348,7 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
   if tbs_sig_oid != outer_sig_oid {
     raise UnsupportedAlgorithm(tbs_sig_oid)
   }
-  let issuer_cn = parse_name_cn(tbs)
+  let (issuer_cn, issuer_der) = parse_name_cn(tbs)
   let val_body = tbs.expect_tag(@der.TAG_SEQUENCE) catch {
     e => raise map_der_err(e)
   }
@@ -286,7 +358,7 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
   vr.expect_end() catch {
     e => raise map_der_err(e)
   }
-  let subject_cn = parse_name_cn(tbs)
+  let (subject_cn, subject_der) = parse_name_cn(tbs)
   let public_key = parse_sm2_spki(tbs)
 
   // Skip optional [1] IMPLICIT issuerUniqueID (0x81) and [2] IMPLICIT subjectUniqueID (0x82).
@@ -299,7 +371,9 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
 
   // Parse optional [3] EXPLICIT extensions.
   let mut is_ca = false
+  let mut path_len : UInt64? = None
   let mut key_usage : KeyUsage? = None
+  let mut ext_key_usage : Array[String]? = None
   let ext_opt = tbs.read_optional_context(3) catch { e => raise map_der_err(e) }
   match ext_opt {
     Some(ext_wrap) => {
@@ -310,6 +384,7 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
       wr.expect_end() catch {
         e => raise map_der_err(e)
       }
+      let seen_ext_oids : Array[String] = []
       let er = @der.DerReader::new(exts_body)
       while !er.is_empty() {
         let ext_body = er.expect_tag(@der.TAG_SEQUENCE) catch {
@@ -317,6 +392,10 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
         }
         let xr = @der.DerReader::new(ext_body)
         let ext_oid = xr.read_oid() catch { e => raise map_der_err(e) }
+        if str_array_contains(seen_ext_oids, ext_oid) {
+          raise DerError("duplicate certificate extension OID: " + ext_oid)
+        }
+        seen_ext_oids.push(ext_oid)
         let mut critical = false
         if xr.peek_tag() == Some(@der.TAG_BOOLEAN) {
           critical = xr.read_boolean() catch { e => raise map_der_err(e) }
@@ -326,10 +405,20 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
           e => raise map_der_err(e)
         }
         if ext_oid == @der.OID_BASIC_CONSTRAINTS {
-          is_ca = parse_basic_constraints(ext_val)
+          let (ca, plen) = parse_basic_constraints(ext_val)
+          is_ca = ca
+          path_len = plen
         } else if ext_oid == @der.OID_KEY_USAGE {
           key_usage = Some(parse_key_usage(ext_val))
-        } else if critical && ext_oid != @der.OID_EXT_KEY_USAGE {
+        } else if ext_oid == @der.OID_EXT_KEY_USAGE {
+          let eku = parse_ext_key_usage(ext_val)
+          if critical && !eku_allows_tls(eku) {
+            raise BadKeyUsage(
+              "critical ExtendedKeyUsage does not permit TLS/TLCP authentication",
+            )
+          }
+          ext_key_usage = Some(eku)
+        } else if critical {
           raise UnsupportedAlgorithm(
             "unsupported critical extension: " + ext_oid,
           )
@@ -355,6 +444,10 @@ pub fn Certificate::from_der(der_bytes : Bytes) -> Certificate raise X509Error {
     is_ca,
     key_usage,
     signature_der,
+    issuer_der,
+    subject_der,
+    path_len,
+    ext_key_usage,
   }
 }
 
@@ -387,8 +480,9 @@ pub fn Certificate::to_pem(self : Certificate) -> String {
 /// Enforces:
 /// 1. `issuer.is_ca` must be `true` (else `NotCa`).
 /// 2. If `issuer.key_usage` is present, `key_cert_sign` must be `true` (else `BadKeyUsage`).
-/// 3. `self.issuer_cn == issuer.subject_cn` (else `ChainVerificationFailed`).
-/// 4. SM2-with-SM3 signature verification over `self.tbs_der` with `DEFAULT_SM2_ID` (else `InvalidSignature`).
+/// 3. If `issuer.ext_key_usage` is present, it must allow TLS/TLCP authentication (else `BadKeyUsage`).
+/// 4. Full raw DER Distinguished Name equality `self.issuer_der == issuer.subject_der` (else `ChainVerificationFailed`).
+/// 5. SM2-with-SM3 signature verification over `self.tbs_der` with `DEFAULT_SM2_ID` (else `InvalidSignature`).
 pub fn Certificate::verify_issued_by(
   self : Certificate,
   issuer : Certificate,
@@ -403,11 +497,20 @@ pub fn Certificate::verify_issued_by(
       }
     None => ()
   }
-  if self.issuer_cn != issuer.subject_cn {
+  match issuer.ext_key_usage {
+    Some(eku) =>
+      if !eku_allows_tls(eku) {
+        raise BadKeyUsage(
+          "issuer ExtendedKeyUsage does not permit TLS/TLCP authentication",
+        )
+      }
+    None => ()
+  }
+  if self.issuer_der != issuer.subject_der {
     raise ChainVerificationFailed(
-      "issuer CN mismatch: cert expects '" +
+      "issuer DN mismatch: cert expects CN='" +
       self.issuer_cn +
-      "', issuer is '" +
+      "', issuer has CN='" +
       issuer.subject_cn +
       "'",
     )

@@ -1,6 +1,6 @@
 # MoonTLCP 工程验证日志与真实抓虫实录
 
-> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 178 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
+> 对应 2026 MoonBit 黑客松评分维度 **04（开发与验证能力）**：记录本统一国密安全栈（**TLCP 1.1 PKI + SM9 BN256 IBC，共享 SM3/SM4/CT 核心**）的五层闭环验证体系、全量 181 项三端实测结果、全部可复现命令，以及研发与整合过程中真实捕获并修复的典型工程案例。
 
 ---
 
@@ -13,7 +13,7 @@ flowchart LR
     L1["Layer 1\n国标 & RFC 官方向量\nGB/T 32905/32907/32918\nGB/T 38635.1–4 / RFC 8998"]
     L2["Layer 2\nOpenSSL 3.5.6 + Tongsuo 双向对拍\ninterop_openssl.py (8/8)\ninterop_tongsuo.py (4/4 TLCP TCP)"]
     L3["Layer 3\n协议端到端 & 安全对抗回归\nTLCP 4 套件 / mTLCP / 复用\nSM9 畸形点 / G2 子群 / IND-CCA2"]
-    L4["Layer 4\n三端零警告回归与 CI\nWasm / JS / Native MSVC\n178/178 PASS · 0 Warnings"]
+    L4["Layer 4\n三端零警告回归与 CI\nWasm / JS / Native MSVC\n181/181 PASS · 0 Warnings"]
     L5["Layer 5\n跨后端统一性能基准\nbench/bench_wbtest.mbt\n23 项 TLCP + SM9 基准"]
 
     L1 --> L2 --> L3 --> L4 --> L5
@@ -25,15 +25,15 @@ flowchart LR
 | :--- | :--- | :--- |
 | **Layer 1：国标与 IETF 官方向量** | `crypto/{sm3,sm4,sm2}/*_test.mbt`、`x509/der/der_test.mbt`、`sm9/{hash,field,ec,pairing,kgc,sign,keyex,enc}/*_test.mbt`、`sm9/sm9_test.mbt` | GB/T 32905 SM3；GB/T 32907 SM4 单轮、**1,000,000 次迭代**及 GB/T 38635.4 A.3 SM4-ECB-PKCS#7 向量；RFC 8998 A.1 SM4-GCM；GB/T 32918.2/3/4 SM2；**GB/T 38635.1–4 SM9 全套附录 A（`H1`/`H2`/`KDF`/`MAC`、`e(P2,P1)` 384B、KGC 主/用户私钥、Part 2 签名、Part 3 密钥交换、Part 4 A.1 KEM / A.2 KDF-XOR / A.3 SM4-ECB-PKCS#7）逐字节对齐** |
 | **Layer 2：OpenSSL 3.5.6 + Tongsuo 实时双向对拍** | `harness/interop_openssl.py`、`harness/interop_tongsuo.py`、`harness/tongsuo_bridge/` | **OpenSSL 3.5.6（8/8 PASS）**：双向 SM3/SM4-CBC/SM4-CTR/SM2 签验与解密 + SM2 X.509 v3 双证书链；**Tongsuo 8.4.0 `enable-ntls`（Linux CI 4/4 PASS）**：真实 OS TCP 双向 TLCP 1.1（`0x0101`）握手（`tongsuo s_server -enable_ntls` ⇄ MoonTLCP client 及 MoonTLCP server ⇄ `tongsuo s_client -enable_ntls -ntls`），覆盖 `ECC-SM2-SM4-GCM-SM3` 与 `ECC-SM2-SM4-CBC-SM3` 双套件加密应用数据收发与 CA 验证 |
-| **Layer 3：协议端到端与对抗安全测试** | `record/`、`handshake/`、`x509/`、`state/state_test.mbt`、`state/adversarial_test.mbt`、`sm9/*_test.mbt` | **TLCP 端到端与 26+ 对抗**：4 大套件、mTLCP、Session ID 复用、>40KB 分片、1-byte trickle、CBC/GCM 篡改、版本降级 `0x0303`/`0x0100`、双证互换、CA 冒充叶子、握手帧 DoS、重放与 Fail-Closed；**SM9 端到端与对抗**：off-curve / `>=p` / 无穷远点 / 错误 `0x04` 前缀 / wrong-twist / **非素数阶 G2 cofactor 点拦截**、伪造签名与确认标签、97B IND-CCA2 密文探针统一报错、`entropy < 32B` 与 `klen > 16 MiB` 强制拒绝 |
-| **Layer 4：三端零警告回归与 CI 门禁** | `.github/workflows/ci.yml`（Linux + Windows MSVC + `tongsuo-tlcp-interop`） | 强制执行 `moon fmt --check`、`moon info` `.mbti` 契约校验、`moon check -d`，以及 `wasm` / `js` / `native` 三端全量 **178 项测试** `moon test -d`（0 警告、0 失败） |
+| **Layer 3：协议端到端与对抗安全测试** | `record/`、`handshake/`、`x509/`、`state/state_test.mbt`、`state/adversarial_test.mbt`、`sm9/*_test.mbt` | **TLCP 端到端与 27 项对抗**：4 大套件、mTLCP、Session ID 复用、>40KB 分片、1-byte trickle、CBC/GCM 篡改、版本降级 `0x0303`/`0x0100`、双证互换、CA 冒充叶子、RFC 5280 Critical EKU / 重复 OID / `pathLenConstraint` / 完整 DER DN 拒绝、空 PRNG 种子 Fail-Closed、握手帧 DoS、重放与 Fail-Closed；**SM9 端到端与对抗**：off-curve / `>=p` / 无穷远点 / 错误 `0x04` 前缀 / wrong-twist / **非素数阶 G2 cofactor 点拦截**、伪造签名与确认标签、97B IND-CCA2 密文探针统一报错、`entropy < 32B` 与 `klen > 16 MiB` 强制拒绝 |
+| **Layer 4：三端零警告回归与 CI 门禁** | `.github/workflows/ci.yml`（Linux + Windows MSVC + `tongsuo-tlcp-interop`） | 强制执行 `moon fmt --check`、`moon info` `.mbti` 契约校验、`moon check -d`，以及 `wasm` / `js` / `native` 三端全量 **181 项测试** `moon test -d`（0 警告、0 失败） |
 | **Layer 5：跨后端统一性能基准** | `bench/bench_wbtest.mbt` | 23 项 `@bench.T` 基准统一覆盖 SM3、SM4-CBC/GCM、SM2、X.509、RecordLayer（14 项）以及 SM9 BN256 配对、G1/G2 标量乘、签验、密钥交换、KEM 与 PKE（9 项） |
 
 ---
 
 ## 2. 真实抓虫与架构整合实录
 
-以下 10 个案例均为本项目研发、跨语言对拍、对抗审计与统一合并过程中真实发生并完成回归固化的工程记录：
+以下 11 个案例均为本项目研发、跨语言对拍、对抗审计与统一合并过程中真实发生并完成回归固化的工程记录：
 
 ### 案例 1：RFC 8998 Appendix A.1 SM4-GCM 向量手工录入偏差（OpenSSL 3.5.6 实时比对定位）
 
@@ -91,6 +91,15 @@ flowchart LR
 - **Tongsuo 8.4.0（`enable-ntls`）双向实时 TCP TLCP 1.1 互操作**：新增 `harness/tongsuo_bridge/`（`pkgtype(kind: "foreign_library")` 零外部依赖单端点 JS ESM 桥接包，原有 `.mbti` 契约零变更）、`harness/tongsuo_peer.mjs`、`harness/interop_tongsuo.py` 与 Linux CI 作业 `tongsuo-tlcp-interop`，覆盖 `tongsuo s_server -enable_ntls` ⇄ MoonTLCP client 及 MoonTLCP server ⇄ `tongsuo s_client -enable_ntls -ntls` 双方向 × `ECC-SM2-SM4-GCM-SM3` / `ECC-SM2-SM4-CBC-SM3` 双套件（4/4 真实 TCP 握手与双向密文收发；无 Tongsuo 本机环境优雅降级运行本地 TCP 回路自检且零污染工作区）。
 - **回归门禁**：三端全量 **178/178 PASS**，0 警告，既有 `.mbti` 零 diff。
 
+### 案例 11：v0.4.1 红队深层复审加固（RFC 5280 扩展/链深度/完整 DN、空 PRNG 种子 Fail-Closed 与异步代理边界防护）
+
+- **审计发现与修复**：
+  1. **X.509 RFC 5280 深度合规（`x509/cert.mbt`、`x509/dual_cert.mbt`）**：严格解析 `ExtendedKeyUsage`（`2.5.29.37`），拒绝畸形/空 EKU 与不含 `serverAuth`/`clientAuth`/`anyExtendedKeyUsage` 的关键或叶子/签发 CA EKU；拒绝重复扩展 OID；强制校验 `BasicConstraints.pathLenConstraint`（禁止 `cA=false` 携带，DFS 链校验按中间 CA 层数检查）；将 `verify_issued_by` 与链查找从纯 `CN` 比对升级为完整原始 DER Distinguished Name 字节比对（`issuer_der == subject_der`）。新增 2 组永久回归测试（`x509/x509_test.mbt`）。
+  2. **空 PRNG 种子 Fail-Closed（`state/types.mbt`、`state/client.mbt`、`state/server.mbt`）**：移除静默硬编码 `b"moontlcp-default-seed"` 回退；空 `seed` 在 `ClientConn::start_handshake` 与 `ServerConn::feed` 立即转入 `Failed` 态并抛出 `CryptoError`（服务端同步下发 `InternalError` Fatal Alert），同时保持既有 `.mbti` 签名 100% 向后兼容。新增 `adversarial 27`（`state/adversarial_test.mbt`）。
+  3. **异步反向代理边界加固（`examples/tlcp_async_proxy/proxy.mbt`）**：剥离 `X-TLCP-Client-CN` 中的 `\r`/`\n` 及控制字符防 HTTP 头注入；对 `Content-Length` 实施无溢出/无冲突有界解析，对 HTTP 头（64 KiB）与体（1 MiB）加装硬上限；始终透传 `client_trust_anchors: verified.trust_anchors` 修复 ECDHE 在 `require_client_cert=false` 下的验链问题。新增 3 项代理回归测试（`proxy_test.mbt` + `proxy_wbtest.mbt`，8/8 Native TCP PASS）。
+  4. **文档一致性同步**：更新 `docs/ARCHITECTURE.md`（同步零查表 SWAR bit-sliced SM4 描述与全仓包表）、修正 `docs/CONSTANT_TIME.md`（36 个 AND 门精确计数与 SM2 基准交叉引用）、`docs/DEFENSE_QA.md` 与 `docs/SECURITY_AUDIT.md`。
+- **回归门禁**：三端全量 **181/181 PASS**，0 警告，`.mbti` 仅在 `pub struct Certificate` 增量新增 `// private fields`（100% 向后兼容）。
+
 ---
 
 ## 3. 可复现验证命令清单
@@ -102,7 +111,7 @@ flowchart LR
 moon fmt --check
 moon info && git diff --exit-code -- '*.mbti'
 
-# 2. 全库零警告类型检查与三端全量测试 (178/178 PASS)
+# 2. 全库零警告类型检查与三端全量测试 (181/181 PASS)
 moon check -d
 moon test --target wasm -d
 moon test --target js -d
@@ -129,12 +138,12 @@ $env:PATH = "$env:USERPROFILE\.moon\bin;$env:PATH"
 moon fmt --check
 moon info; git diff --exit-code -- '*.mbti'
 
-# 2. Wasm / JS 零警告全量回归 (178/178 PASS)
+# 2. Wasm / JS 零警告全量回归 (181/181 PASS)
 moon check -d
 moon test --target wasm -d
 moon test --target js -d
 
-# 3. Native (MSVC) 零警告全量回归 (178/178 PASS)
+# 3. Native (MSVC) 零警告全量回归 (181/181 PASS)
 cmd /c '"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul && moon test --target native -d'
 
 # 4. 6 阶段 CLI 实景演示、OpenSSL 3.5.6 双向对拍 (8/8) 与 Tongsuo 桥接 TCP 回路自检

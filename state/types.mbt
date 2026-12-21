@@ -34,12 +34,12 @@ struct Prng {
 
 ///|
 fn Prng::new(seed : Bytes) -> Prng {
-  let effective_seed = if seed.length() == 0 {
-    b"moontlcp-default-seed"
-  } else {
-    seed
-  }
-  { seed: effective_seed, counter: 0UL, }
+  { seed, counter: 0UL, }
+}
+
+///|
+fn Prng::has_entropy(self : Prng) -> Bool {
+  self.seed.length() > 0
 }
 
 ///|

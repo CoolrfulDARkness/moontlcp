@@ -1,7 +1,7 @@
 # MoonTLCP 安全审计与对抗加固报告（Security Audit Report）
 
 > 审计范围：`CoolrfulDARkness/moontlcp` 全仓（`crypto/{ct,sm3,sm4,sm2}`、`x509/{der,.}`、`record`、`handshake`、`state`、`sm9/*`、`web_api`）  
-> 审计方法：白盒密码学与协议状态机红队代码审查 + 自动化对抗回归（`state/adversarial_test.mbt` 26 项 TLCP 对抗用例 + `sm9/*_test.mbt` SM9 畸形点/子群/IND-CCA2 对抗用例）+ OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍。
+> 审计方法：白盒密码学与协议状态机红队代码审查 + 自动化对抗回归（`state/adversarial_test.mbt` 27 项 TLCP 对抗用例 + `x509/x509_test.mbt` RFC 5280 扩展/链深度/完整 DN 对抗用例 + `sm9/*_test.mbt` SM9 畸形点/子群/IND-CCA2 对抗用例）+ OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍 + Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向 4/4 实时 TCP TLCP 1.1 互操作。
 
 ---
 
@@ -10,10 +10,10 @@
 | 维度 | 当前状态 | 自动化验证位置 |
 | :--- | :--- | :--- |
 | **内存与类型安全** | 100% 纯 MoonBit，零 C/FFI、零 `unsafe`、零外部依赖 | `moon.mod`、`moon check -d`（0 warnings） |
-| **TLCP 1.1 协议对抗回归** | **26/26 PASS**（覆盖密文/Tag/Padding/Nonce 篡改、版本降级、双证互换、伪造签名、重放、DoS、mTLCP 复用隔离、Fail-Closed） | `state/adversarial_test.mbt` |
+| **TLCP 1.1 协议对抗回归** | **27/27 PASS**（覆盖密文/Tag/Padding/Nonce 篡改、版本降级、双证互换、伪造签名、重放、DoS、mTLCP 复用隔离、空 PRNG 种子 Fail-Closed） | `state/adversarial_test.mbt` |
 | **SM9 BN256 密码对抗回归** | **全量 PASS**（覆盖非曲线点、超界坐标、无穷远点、wrong-twist、G2 cofactor 攻击、伪造签名/确认标签、IND-CCA2 统一报错、弱熵/超大 KDF 拒绝） | `sm9/{ec,sign,keyex,enc}/*_test.mbt` |
-| **跨语言互操作对拍** | **OpenSSL 3.5.6 双向 8/8 PASS**（SM3/SM4/SM2/X.509 双证书链） | `harness/interop_openssl.py` |
-| **核心密码零重复审计** | **0 处重复实现**（全仓唯一 `crypto/sm3` 压缩核、唯一 `crypto/sm4` S-box 与轮密钥核、唯一 `crypto/ct` 原语） | `docs/ARCHITECTURE.md` §1.1 |
+| **跨语言互操作对拍** | **OpenSSL 3.5.6 双向 8/8 PASS** + **Tongsuo 8.4.0 `enable-ntls` Linux CI 双向 4/4 实时 TCP TLCP 1.1 PASS**（SM3/SM4/SM2/X.509 双证书链 + GCM/CBC 实网握手） | `harness/interop_openssl.py`、`harness/interop_tongsuo.py` |
+| **核心密码零重复与零表审计** | **0 处重复实现、0 个运行时 SM4 S-box 表**（全仓唯一 `crypto/sm3` 压缩核、唯一 4-lane SWAR 零查表 bit-sliced `crypto/sm4` 核、唯一 `crypto/ct` 原语） | `docs/ARCHITECTURE.md` §1.1、`docs/CONSTANT_TIME.md` |
 
 ---
 
@@ -83,6 +83,17 @@
   2. `sm9/enc::decrypt` 在配对前对公开密文结构执行严格校验（如过短密文或非法 `C1` 曲线点直接拒绝），对配对后全部秘密相关校验（`K1==0`、`C3` MAC 与 PKCS#7 填充）以恒定时间统一返回 `Err("decryption failed")`，且强制加密熵 `>= 32B`、KDF 长度 `<= 16 MiB`；
   3. 静态审查确认 `sm9/hash` 100% 委托 `crypto/sm3` + `crypto/ct`，`sm9/enc` 直调 `crypto/sm4::Sm4Key::ecb_*_pkcs7`，全仓 0 处重复 SM3 压缩或 SM4 S-box 实现。
 - **回归验证**：`sm9/{ec,sign,keyex,enc}/*_test.mbt`、`sm9/sm9_test.mbt`。
+
+### [AUD-09 · P0] RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与异步代理边界防护（v0.4.1）
+- **风险描述**：
+  1. `x509/cert.mbt` 原实现忽略标记 `critical=true` 的 `ExtendedKeyUsage`（`2.5.29.37`）内容，可使仅用于代码签名/邮件的证书绕过 TLS/TLCP 用途约束；未拦截重复扩展 OID、未强制 `BasicConstraints.pathLenConstraint`、且仅凭 `CN` 比对而非完整 DER Distinguished Name 匹配；
+  2. `state/types.mbt` `Prng::new` 对空 `seed` 静默回退至硬编码常量 `b"moontlcp-default-seed"`，若宿主遗漏熵源注入将导致全连接随机数可预测；
+  3. `examples/tlcp_async_proxy/proxy.mbt` 未清洗客户端证书 `subject_cn` 中的 `\r`/`\n` 控制字符，存在 `X-TLCP-Client-CN` HTTP 头注入风险，且 `Content-Length` 整数解析与头/体缓冲无上界保护，ECDHE 在 `require_client_cert=false` 时会丢失 CA 信任锚。
+- **修复措施**：
+  1. `x509/cert.mbt` 与 `x509/dual_cert.mbt`：严格解析 EKU（拒绝空/畸形 DER），`critical=true` 且不含 `serverAuth`/`clientAuth`/`anyExtendedKeyUsage` 立即抛出 `BadKeyUsage`，叶子/签发 CA 含非 TLS EKU 一律拒绝；拒绝重复扩展 OID（`DerError`）；解析并强制 `BasicConstraints.pathLenConstraint`（拒绝 `cA=false` 携带 `pathLenConstraint`，并在 DFS 链校验中按中间 CA 深度 `depth` 强制检查）；`verify_issued_by` 与链查找升级为原始 DER 完整 DN 字节相等比对（`issuer_der == subject_der`）；
+  2. `state/types.mbt`、`state/client.mbt`、`state/server.mbt`：彻底移除硬编码默认种子回退；`ClientConn::start_handshake` 与 `ServerConn::feed` 在空 `seed` 时立即转入 `Failed` 态并抛出 `CryptoError`（服务端同步下发 `InternalError` Fatal Alert），保持全部现有 `.mbti` 签名 100% 向后兼容；
+  3. `examples/tlcp_async_proxy/proxy.mbt`：新增 `sanitize_header_value` 剥离 `\r`/`\n` 及 ASCII 控制字符；加固 `parse_decimal_int_bounded` 与 `parse_content_length` 防止 `Int32` 溢出、非法字符及冲突重复头，对 HTTP 头（64 KiB）与体（1 MiB）实施硬上限；始终透传 `client_trust_anchors: verified.trust_anchors` 以确保 ECDHE 双向认证正常完成。
+- **回归验证**：`x509/x509_test.mbt`（RFC 5280 EKU、重复 OID、`pathLenConstraint`、同 CN 异 O 完整 DN 拒绝）、`state/adversarial_test.mbt`（`adversarial 27`）、`examples/tlcp_async_proxy/proxy_test.mbt` + `proxy_wbtest.mbt`（8/8 Native TCP PASS）。
 
 ---
 

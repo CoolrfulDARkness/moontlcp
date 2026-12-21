@@ -484,3 +484,94 @@ async test "large >16KB encrypted HTTP payload auto-fragments across multiple TL
   assert_eq(backend_stats.requests_handled, 1)
   assert_eq(proxy_stats.forwarded_requests, 1)
 }
+
+///|
+async test "proxy rejects overflowing Content-Length and preserves ECDHE trust anchors when require_client_cert=false" {
+  let pem_pki = @tlcp_async_proxy.export_test_pki_pem(b"proxy-hardening-drill")
+  let client_certs = @tlcp_async_proxy.load_dual_certs_from_pem(
+    pem_pki.client_dual_pem,
+    pem_pki.ca_pem,
+  )
+  let backend_stats = @tlcp_async_proxy.BackendStats::new()
+  let proxy_stats = @tlcp_async_proxy.ProxyStats::new()
+  let mut overflow_rejected = false
+  let mut ecdhe_ok = false
+  @async.with_task_group(root => {
+    let backend_server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let backend_addr = backend_server.addr
+    let proxy_server = @socket.TcpServer(@socket.Addr::parse("127.0.0.1:0"))
+    let proxy_addr = proxy_server.addr
+    root.spawn_bg(no_wait=true, () => {
+      @tlcp_async_proxy.serve_plaintext_http_backend(
+        backend_server, backend_stats,
+      )
+    })
+    root.spawn_bg(no_wait=true, () => {
+      @tlcp_async_proxy.serve_tlcp_reverse_proxy(
+        proxy_server,
+        {
+          server_dual_pem: pem_pki.server_dual_pem,
+          ca_pem: pem_pki.ca_pem,
+          server_sign_priv: pem_pki.server_sign_priv,
+          server_enc_priv: pem_pki.server_enc_priv,
+          cipher_suites: [@handshake.EcdheSm4GcmSm3, @handshake.EccSm4GcmSm3],
+          require_client_cert: false,
+          session_store: None,
+          upstream_addr: backend_addr,
+          base_seed: b"proxy-hardening-server-seed",
+          max_connections: 8,
+        },
+        proxy_stats,
+      )
+    })
+    // 1. ECDHE with require_client_cert=false still succeeds because CA trust anchors are preserved
+    let res = @tlcp_async_proxy.send_tlcp_http_request(
+      proxy_addr,
+      {
+        trust_anchors: client_certs.trust_anchors,
+        cipher_suites: [@handshake.EcdheSm4GcmSm3],
+        client_certs: Some(
+          (
+            client_certs.sign_cert,
+            pem_pki.client_sign_priv,
+            client_certs.enc_cert,
+            pem_pki.client_enc_priv,
+          ),
+        ),
+        resume_session: None,
+        seed: b"proxy-hardening-ecdhe-client",
+      },
+      @tlcp_async_proxy.build_http_request("GET", "/gm/v1/ecdhe-check", ""),
+    )
+    ecdhe_ok = res.status_line == "HTTP/1.1 200 OK" &&
+      res.negotiated_suite == @handshake.EcdheSm4GcmSm3
+
+    // 2. Oversized / Int32-overflow Content-Length is rejected cleanly before forwarding to backend
+    let bad_stream = @tlcp_async_proxy.AsyncTlcpClientStream::connect(
+      proxy_addr,
+      {
+        trust_anchors: client_certs.trust_anchors,
+        cipher_suites: [@handshake.EccSm4GcmSm3],
+        client_certs: None,
+        resume_session: None,
+        seed: b"proxy-hardening-bad-cl-client",
+      },
+    )
+    bad_stream.write_app_data(
+      @utf8.encode(
+        "POST /gm/v1/dos HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999999999999\r\n\r\n",
+      ),
+    )
+    overflow_rejected = match bad_stream.read_app_data() {
+      None => true
+      Some(_) => false
+    }
+    bad_stream.close_socket_now()
+    @async.sleep(20)
+  })
+  assert_true(ecdhe_ok)
+  assert_true(overflow_rejected)
+  assert_eq(backend_stats.requests_handled, 1)
+  assert_eq(proxy_stats.forwarded_requests, 1)
+  assert_true(proxy_stats.rejected_conns >= 1)
+}

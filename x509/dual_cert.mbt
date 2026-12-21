@@ -54,6 +54,35 @@ fn check_enc_cert_usage(cert : Certificate) -> Unit raise X509Error {
 }
 
 ///|
+fn check_leaf_eku(cert : Certificate) -> Unit raise X509Error {
+  match cert.ext_key_usage {
+    None => ()
+    Some(oids) =>
+      if !eku_allows_tls(oids) {
+        raise BadKeyUsage(
+          "leaf certificate ExtendedKeyUsage does not permit TLS/TLCP authentication",
+        )
+      }
+  }
+}
+
+///|
+fn check_path_len(ca : Certificate, depth : Int32) -> Unit raise X509Error {
+  match ca.path_len {
+    None => ()
+    Some(max_len) =>
+      if depth.to_uint64() > max_len {
+        raise ChainVerificationFailed(
+          "CA pathLenConstraint exceeded: intermediate depth=" +
+          depth.to_string() +
+          ", max=" +
+          max_len.to_string(),
+        )
+      }
+  }
+}
+
+///|
 fn verify_chain_dfs(
   current : Certificate,
   intermediates : Array[Certificate],
@@ -67,11 +96,12 @@ fn verify_chain_dfs(
     let anchor = trust_anchors[i]
     try {
       current.verify_issued_by(anchor)
+      check_path_len(anchor, depth)
       return None
     } catch {
       e =>
-        // Prefer preserving specific errors from a CN-matching trust anchor.
-        if current.issuer_cn == anchor.subject_cn {
+        // Prefer preserving specific errors from a DN-matching trust anchor.
+        if current.issuer_der == anchor.subject_der {
           anchor_err = Some(e)
         }
     }
@@ -90,26 +120,33 @@ fn verify_chain_dfs(
     if inter.raw_der == current.raw_der {
       continue
     }
-    let ok = try {
+    let inter_err : X509Error? = try {
       current.verify_issued_by(inter)
-      true
+      check_path_len(inter, depth)
+      None
     } catch {
-      _ => false
+      e => Some(e)
     }
-    if ok {
-      visited[i] = true
-      let sub = verify_chain_dfs(
-        inter,
-        intermediates,
-        trust_anchors,
-        visited,
-        depth + 1,
-      )
-      visited[i] = false
-      match sub {
-        None => return None
-        Some(err) => if anchor_err is None { anchor_err = Some(err) }
+    match inter_err {
+      None => {
+        visited[i] = true
+        let sub = verify_chain_dfs(
+          inter,
+          intermediates,
+          trust_anchors,
+          visited,
+          depth + 1,
+        )
+        visited[i] = false
+        match sub {
+          None => return None
+          Some(err) => if anchor_err is None { anchor_err = Some(err) }
+        }
       }
+      Some(e) =>
+        if current.issuer_der == inter.subject_der && anchor_err is None {
+          anchor_err = Some(e)
+        }
     }
   }
   match anchor_err {
@@ -177,6 +214,8 @@ pub fn parse_and_verify_dual_certs(
   }
   check_sign_cert_usage(sign_cert)
   check_enc_cert_usage(enc_cert)
+  check_leaf_eku(sign_cert)
+  check_leaf_eku(enc_cert)
   verify_cert_to_anchors(sign_cert, intermediates, trust_anchors)
   verify_cert_to_anchors(enc_cert, intermediates, trust_anchors)
   { sign_cert, enc_cert, intermediates, }

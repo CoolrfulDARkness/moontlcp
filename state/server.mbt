@@ -879,6 +879,12 @@ pub fn ServerConn::feed(
   if self.state == Failed {
     raise InvalidState("server connection is in failed state")
   }
+  if !self.prng.has_entropy() {
+    self.fail_crypto(
+      @handshake.InternalError,
+      "empty PRNG seed is not allowed (caller must supply CSPRNG entropy)",
+    )
+  }
   append_view(self.inbound, data)
   let events : Array[Event] = []
   while self.inbound.length() > 0 {

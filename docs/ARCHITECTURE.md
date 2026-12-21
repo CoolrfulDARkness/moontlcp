@@ -111,9 +111,12 @@ flowchart TD
 | `sm9` | `sm9/*`, `crypto/sm4` | SM9 统一高层门面（`pair`/`pair_product`/`sign_*`/`extract_*`/`sign`/`verify`/`keyex_*`/`kem_*`/`encrypt`/`decrypt`/`sm4_*_ecb_pkcs7`） | 一站式 SM9 标识密码调用入口 |
 | `x509/der` | 无 | `DerError`、13 项 `TAG_*`、12 项 `OID_*`、`DerReader`、`DerWriter`、`PemBlock`、`pem_encode`/`pem_decode_all` | 零依赖 Strict DER 编解码器 |
 | `x509` | `x509/der`, `crypto/sm2` | `X509Error`、`KeyUsage`、`Certificate`、`DualCertBundle`、`parse_and_verify_dual_certs`、`CertSpec`、`build_sm2_cert`、`TestPki`、`generate_test_pki` | 基于原始 `tbs_der` 验签，强制双证书用途分离与链式信任根验证 |
-| `record` | `crypto/ct`, `crypto/sm3`, `crypto/sm4` | `TLCP_VERSION_*`（`0x0101`）、`ContentType`、`RawRecord`、`RecordError`、`CipherState`、`RecordLayer` | 仅验证通过后自增 64-bit `seq`，抗 Lucky13 与版本降级 |
-| `handshake` | `crypto/sm3`, `record` | `AlertLevel`、`AlertDescription`（18 项）、`CipherSuite`（4 套件）、`HandshakeMsg`（9 类消息）、`KeyBlock`、`Transcript` | 纯编解码与密钥派生，不含状态迁移逻辑 |
-| `state` | `crypto/*`, `record`, `handshake`, `x509` | `ClientConfig`、`ServerConfig`、`SessionStore`、`ResumedSession`、`Event`、`StateError`、`ClientConn`、`ServerConn` | 统一驱动握手、双证校验、加密通道、会话复用与 Fail-Closed 告警 |
+| `record` | `crypto/ct`, `crypto/sm3`, `crypto/sm4` | `TLCP_VERSION_*`（`0x0101`）、`ContentType`、`RawRecord`、`RecordError`、`CipherState`、`RecordLayer`、无状态只读剖析 `inspect_record`/`inspect_record_stream` | 仅验证通过后自增 64-bit `seq`，抗 Lucky13 与版本降级 |
+| `handshake` | `crypto/sm3`, `record` | `AlertLevel`、`AlertDescription`（18 项）、`CipherSuite`（4 套件）、`HandshakeMsg`（9 类消息）、`KeyBlock`、`Transcript`、无状态只读剖析 `inspect_handshake`/`inspect_alert` | 纯编解码与密钥派生，不含状态迁移逻辑 |
+| `state` | `crypto/*`, `record`, `handshake`, `x509` | `ClientConfig`、`ServerConfig`、`SessionStore`、`ResumedSession`、`Event`、`StateError`、`ClientConn`、`ServerConn` | 统一驱动握手、双证校验、加密通道、会话复用与 Fail-Closed 告警（空 `seed` 强制 Fail-Closed） |
+| `moontlcp`（根包） | `crypto/*`, `x509`, `record`, `handshake`, `state` | 高层 TLCP 门面（`new_client`/`new_server`/`run_handshake_loop`/`generate_test_pki`、`sm3_hash`/`sm4_*`/`sm2_*`、无状态线格式剖析 `inspect_record`/`inspect_record_stream`/`inspect_handshake`/`inspect_alert`） | 一站式下游消费入口，屏蔽内部状态机细节 |
+| `web_api` | `moontlcp`, `sm9`, `crypto/*`, `x509`, `record`, `handshake`, `state` | 零依赖 JS ESM 导出（`pkgtype(kind: "foreign_library")`）：浏览器交互工作台与 Node.js TCP 桥接 API | 独立导出层，不反向污染核心包 |
+| `harness/tongsuo_bridge` | `crypto/*`, `x509`, `handshake`, `state` | 单端点 TLCP 1.1 客户端/服务端 JS ESM 互操作桥接（`pkgtype(kind: "foreign_library")`） | 专供 Tongsuo 8.4.0 `enable-ntls` 实网 TCP 对拍，不引入外部依赖 |
 
 ---
 
@@ -155,7 +158,7 @@ flowchart TD
 
 ## 3. 安全与恒定时间防御设计
 
-1. **恒定时间底层原语（`crypto/ct`）**：所有敏感比较、选择、掩码与清零均走无分支位运算，TLCP 与 SM9 统一复用。**SM4 S-box 采用全表恒定时间掩码选择**：256 项 S-box 仅按公开循环下标读取、按掩码选取，内存访问集合与秘密字节无关（SM4 官方未发布任何仿射-求逆代数构造，穷举扫描证实不存在，故采用掩码全扫描而非 AES 式 GF 算术链）；SM2/SM9 窗口标量乘表同样只按公开下标读取并以 `ct_select` 掩码选取。逐访问点的完整审计对照见 [`docs/CONSTANT_TIME.md`](CONSTANT_TIME.md)。
+1. **恒定时间底层原语（`crypto/ct`）与零查表 Bit-Sliced SM4**：所有敏感比较、选择、掩码与清零均走无分支位运算，TLCP 与 SM9 统一复用。**SM4 S-box 采用零查表 4-lane SWAR bit-sliced 复合域电路**：基于 GB/T 32907 双侧对称仿射公式 $S(x) = A(\text{Inv}_{0x1F5}(A(x) \oplus \text{0xD3})) \oplus \text{0xD3}$ 与 Canright 正规基塔域 $\text{GF}(((2^2)^2)^2)$ 纯位运算（`&`/`|`/`^`/移位）并行计算 4 字节，生产源码彻底删除运行时 `sbox` 数组（零数组读取、零分支）；SM2/SM9 窗口标量乘表只按公开下标读取并以 `ct_select` 掩码选取。逐访问点的完整审计对照见 [`docs/CONSTANT_TIME.md`](CONSTANT_TIME.md)。
 2. **SM2 & SM9 恒定时间椭圆曲线防御**：SM2 采用 4-bit 固定窗口恒定时间标量乘（访问集合与秘密无关）+ **控制流全程统一**（无秘密早退分支：`k==0`/无穷远经主循环自然归约；倍点/仿射转换/退化情形全部无分支掩码选择；`raw_sub` 无分支借位；模约简固定迭代掩码化）+ RFC 6979 确定性签名；SM9 对 `G1`/`G2` 标量乘、320-bit `H1`/`H2` 模约简及 `G2` 子群检验（`is_in_subgroup`）全路径防御 wrong-twist 与 cofactor 攻击。
 3. **Record 层抗 Lucky13 与 SM9 抗 IND-CCA2 / Padding Oracle**：TLCP CBC 解密执行恒定时间填充检查 + 固定窗口 MAC 提取 + SM3 压缩块差值对齐；SM9 `decrypt` 与 `crypto/sm4::ecb_decrypt_pkcs7` 执行恒定时间 `C3` MAC、非零 `K1` 及 PKCS#7 校验（校验自身亦无秘密相关分支），统一错误出口杜绝侧信道区分。
 4. **Strict DER & Fail-Closed 状态机**：严格按 ITU-T X.690 唯一 DER 解码，基于原始 `tbs_der` 验签；TLCP 任何非法状态跳转、版本降级或标签篡改均立即下发 Fatal Alert 并永久锁死 `Failed` 态。

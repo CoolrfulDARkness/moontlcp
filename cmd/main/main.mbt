@@ -777,7 +777,7 @@ fn demo_sm9_ibc_suite() -> Unit {
 ///|
 fn main {
   println(
-    "MoonTLCP v0.4.0 — Pure MoonBit Unified GM Stack (TLCP 1.1 PKI + SM9 BN256 IBC)",
+    "MoonTLCP v0.4.1 — Pure MoonBit Unified GM Stack (TLCP 1.1 PKI + SM9 BN256 IBC)",
   )
   demo_crypto_self_test()
   let _ = try {

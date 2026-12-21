@@ -237,6 +237,12 @@ pub fn ClientConn::start_handshake(self : ClientConn) -> Bytes raise StateError 
     self.state = Failed
     raise InvalidState("no cipher suites configured")
   }
+  if !self.prng.has_entropy() {
+    self.state = Failed
+    raise CryptoError(
+      "empty PRNG seed is not allowed (caller must supply CSPRNG entropy)",
+    )
+  }
   self.client_random = self.prng.next_bytes(b"client-random", 32)
   let offer_sid = match self.config.resume_session {
     Some(rs) => {

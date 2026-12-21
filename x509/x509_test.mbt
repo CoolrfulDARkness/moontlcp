@@ -545,3 +545,372 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
     is Some(@x509.X509Error::BadKeyUsage(_)),
   )
 }
+
+///|
+fn build_custom_test_cert(
+  serial : UInt64,
+  issuer_org : String?,
+  issuer_cn : String,
+  subject_org : String?,
+  subject_cn : String,
+  subject_pub : @sm2.PublicKey,
+  issuer_priv : @sm2.PrivateKey,
+  write_exts : (@der.DerWriter) -> Unit raise @der.DerError,
+) -> Bytes raise {
+  let write_dn = (w : @der.DerWriter, org : String?, cn : String) => {
+    w.write_sequence(name => {
+      match org {
+        Some(o) =>
+          name.write_set(s => {
+            s.write_sequence(a => {
+              a.write_oid(@der.OID_ORGANIZATION)
+              a.write_utf8_string(o)
+            })
+          })
+        None => ()
+      }
+      name.write_set(s => {
+        s.write_sequence(a => {
+          a.write_oid(@der.OID_COMMON_NAME)
+          a.write_utf8_string(cn)
+        })
+      })
+    })
+  }
+  let tbs_inner = @der.DerWriter::new()
+  tbs_inner.write_context_explicit(0, ctx => ctx.write_int_u64(2UL))
+  tbs_inner.write_int_u64(serial)
+  tbs_inner.write_sequence(alg => alg.write_oid(@der.OID_SM2_SIGN_SM3))
+  write_dn(tbs_inner, issuer_org, issuer_cn)
+  tbs_inner.write_sequence(v => {
+    v.write_utc_time("260101000000Z")
+    v.write_utc_time("360101000000Z")
+  })
+  write_dn(tbs_inner, subject_org, subject_cn)
+  let pub_bytes = subject_pub.to_uncompressed_bytes()
+  tbs_inner.write_sequence(spki => {
+    spki.write_sequence(alg => {
+      alg.write_oid(@der.OID_EC_PUBLIC_KEY)
+      alg.write_oid(@der.OID_SM2_CURVE)
+    })
+    spki.write_bit_string(pub_bytes[:])
+  })
+  tbs_inner.write_context_explicit(3, ext_wrap => {
+    ext_wrap.write_sequence(exts => write_exts(exts))
+  })
+  let tbs_inner_bytes = tbs_inner.to_bytes()
+  let tbs_full_w = @der.DerWriter::new()
+  tbs_full_w.write_tlv(@der.TAG_SEQUENCE, tbs_inner_bytes[:])
+  let tbs_der = tbs_full_w.to_bytes()
+  let sig = @sm2.sign_der(issuer_priv, @sm2.DEFAULT_SM2_ID, tbs_der)
+  let cert_w = @der.DerWriter::new()
+  cert_w.write_sequence(c => {
+    c.write_tlv(@der.TAG_SEQUENCE, tbs_inner_bytes[:])
+    c.write_sequence(alg => alg.write_oid(@der.OID_SM2_SIGN_SM3))
+    c.write_bit_string(sig[:])
+  })
+  cert_w.to_bytes()
+}
+
+///|
+test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
+  let pki = @x509.generate_test_pki(b"rfc5280-eku-test")
+  let leaf_priv = @sm2.derive_keypair_from_seed(b"rfc5280-eku-leaf")
+
+  // 1. Critical EKU with codeSigning only (1.3.6.1.5.5.7.3.3) -> rejected with BadKeyUsage
+  let crit_codesign_der = build_custom_test_cert(
+    201UL,
+    None,
+    pki.ca_cert.subject_cn,
+    None,
+    "codesign.local",
+    leaf_priv.public_key(),
+    pki.ca_priv,
+    exts => {
+      let eku = @der.DerWriter::new()
+      eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.3"))
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_EXT_KEY_USAGE)
+        e.write_boolean(true)
+        e.write_octet_string(eku.to_bytes()[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => @x509.Certificate::from_der(crit_codesign_der))
+    is Some(@x509.X509Error::BadKeyUsage(_)),
+  )
+
+  // 2. Malformed/empty DER inside EKU OCTET STRING -> rejected with DerError
+  let malformed_eku_der = build_custom_test_cert(
+    202UL,
+    None,
+    pki.ca_cert.subject_cn,
+    None,
+    "bad-eku.local",
+    leaf_priv.public_key(),
+    pki.ca_priv,
+    exts => {
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_EXT_KEY_USAGE)
+        e.write_boolean(true)
+        e.write_octet_string(b"\x01\x02\x03"[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => @x509.Certificate::from_der(malformed_eku_der))
+    is Some(@x509.X509Error::DerError(_)),
+  )
+
+  let empty_eku_der = build_custom_test_cert(
+    203UL,
+    None,
+    pki.ca_cert.subject_cn,
+    None,
+    "empty-eku.local",
+    leaf_priv.public_key(),
+    pki.ca_priv,
+    exts => {
+      let eku = @der.DerWriter::new()
+      eku.write_sequence(_ => ())
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_EXT_KEY_USAGE)
+        e.write_octet_string(eku.to_bytes()[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => @x509.Certificate::from_der(empty_eku_der))
+    is Some(@x509.X509Error::DerError(_)),
+  )
+
+  // 3. Non-critical EKU with emailProtection only (1.3.6.1.5.5.7.3.4) -> rejected on leaf dual-cert verification
+  let email_leaf_der = build_custom_test_cert(
+    204UL,
+    None,
+    pki.ca_cert.subject_cn,
+    None,
+    "mail.local",
+    leaf_priv.public_key(),
+    pki.ca_priv,
+    exts => {
+      let eku = @der.DerWriter::new()
+      eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.4"))
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_EXT_KEY_USAGE)
+        e.write_octet_string(eku.to_bytes()[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => {
+      @x509.parse_and_verify_dual_certs(
+        [email_leaf_der, pki.server_enc_cert.raw_der],
+        [pki.ca_cert],
+      )
+    })
+    is Some(@x509.X509Error::BadKeyUsage(_)),
+  )
+
+  // 4. Critical EKU with serverAuth (1.3.6.1.5.5.7.3.1) -> accepted
+  let tls_leaf_der = build_custom_test_cert(
+    205UL,
+    None,
+    pki.ca_cert.subject_cn,
+    None,
+    "tls.local",
+    leaf_priv.public_key(),
+    pki.ca_priv,
+    exts => {
+      let eku = @der.DerWriter::new()
+      eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.1"))
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_EXT_KEY_USAGE)
+        e.write_boolean(true)
+        e.write_octet_string(eku.to_bytes()[:])
+      })
+    },
+  )
+  let bundle = @x509.parse_and_verify_dual_certs(
+    [tls_leaf_der, pki.server_enc_cert.raw_der],
+    [pki.ca_cert],
+  )
+  assert_eq(bundle.sign_cert.subject_cn, "tls.local")
+}
+
+///|
+test "RFC 5280 duplicate extension OID, pathLenConstraint, and full raw DER DN matching" {
+  let root_priv = @sm2.derive_keypair_from_seed(b"rfc5280-root")
+  let inter_priv = @sm2.derive_keypair_from_seed(b"rfc5280-inter")
+  let sign_priv = @sm2.derive_keypair_from_seed(b"rfc5280-sign")
+  let enc_priv = @sm2.derive_keypair_from_seed(b"rfc5280-enc")
+
+  // 1. Duplicate extension OID rejected with DerError
+  let dup_ext_der = build_custom_test_cert(
+    301UL,
+    None,
+    "Dup Root",
+    None,
+    "Dup Leaf",
+    sign_priv.public_key(),
+    root_priv,
+    exts => {
+      let bc = @der.DerWriter::new()
+      bc.write_sequence(_ => ())
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_BASIC_CONSTRAINTS)
+        e.write_boolean(true)
+        e.write_octet_string(bc.to_bytes()[:])
+      })
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_BASIC_CONSTRAINTS)
+        e.write_boolean(true)
+        e.write_octet_string(bc.to_bytes()[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => @x509.Certificate::from_der(dup_ext_der))
+    is Some(@x509.X509Error::DerError(_)),
+  )
+
+  // 2. BasicConstraints pathLenConstraint when cA=false rejected with DerError
+  let bad_bc_der = build_custom_test_cert(
+    302UL,
+    None,
+    "Bad BC Root",
+    None,
+    "Bad BC Leaf",
+    sign_priv.public_key(),
+    root_priv,
+    exts => {
+      let bc = @der.DerWriter::new()
+      bc.write_sequence(s => s.write_int_u64(0UL))
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_BASIC_CONSTRAINTS)
+        e.write_boolean(true)
+        e.write_octet_string(bc.to_bytes()[:])
+      })
+    },
+  )
+  assert_true(
+    catch_x509(() => @x509.Certificate::from_der(bad_bc_der))
+    is Some(@x509.X509Error::DerError(_)),
+  )
+
+  // 3. Root CA with pathLenConstraint=0 allows root->leaf but rejects root->inter->leaf
+  let root_pl0_der = build_custom_test_cert(
+    303UL,
+    Some("Org A"),
+    "Shared CA CN",
+    Some("Org A"),
+    "Shared CA CN",
+    root_priv.public_key(),
+    root_priv,
+    exts => {
+      let bc = @der.DerWriter::new()
+      bc.write_sequence(s => {
+        s.write_boolean(true)
+        s.write_int_u64(0UL)
+      })
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_BASIC_CONSTRAINTS)
+        e.write_boolean(true)
+        e.write_octet_string(bc.to_bytes()[:])
+      })
+    },
+  )
+  let root_pl0 = @x509.Certificate::from_der(root_pl0_der)
+  let direct_sign_der = build_custom_test_cert(
+    304UL,
+    Some("Org A"),
+    "Shared CA CN",
+    Some("Org A"),
+    "direct.local",
+    sign_priv.public_key(),
+    root_priv,
+    _ => (),
+  )
+  let direct_enc_der = build_custom_test_cert(
+    305UL,
+    Some("Org A"),
+    "Shared CA CN",
+    Some("Org A"),
+    "direct.local",
+    enc_priv.public_key(),
+    root_priv,
+    _ => (),
+  )
+  let direct_bundle = @x509.parse_and_verify_dual_certs(
+    [direct_sign_der, direct_enc_der],
+    [root_pl0],
+  )
+  assert_eq(direct_bundle.sign_cert.subject_cn, "direct.local")
+
+  let inter_der = build_custom_test_cert(
+    306UL,
+    Some("Org A"),
+    "Shared CA CN",
+    Some("Org A"),
+    "Sub CA",
+    inter_priv.public_key(),
+    root_priv,
+    exts => {
+      let bc = @der.DerWriter::new()
+      bc.write_sequence(s => s.write_boolean(true))
+      exts.write_sequence(e => {
+        e.write_oid(@der.OID_BASIC_CONSTRAINTS)
+        e.write_boolean(true)
+        e.write_octet_string(bc.to_bytes()[:])
+      })
+    },
+  )
+  let sub_sign_der = build_custom_test_cert(
+    307UL,
+    Some("Org A"),
+    "Sub CA",
+    Some("Org A"),
+    "sub.local",
+    sign_priv.public_key(),
+    inter_priv,
+    _ => (),
+  )
+  let sub_enc_der = build_custom_test_cert(
+    308UL,
+    Some("Org A"),
+    "Sub CA",
+    Some("Org A"),
+    "sub.local",
+    enc_priv.public_key(),
+    inter_priv,
+    _ => (),
+  )
+  assert_true(
+    catch_x509(() => {
+      @x509.parse_and_verify_dual_certs(
+        [sub_sign_der, sub_enc_der, inter_der],
+        [root_pl0],
+      )
+    })
+    is Some(@x509.X509Error::ChainVerificationFailed(_)),
+  )
+
+  // 4. Full raw DER DN matching: same CN="Shared CA CN" but different O="Org B" vs "Org A" -> rejected
+  let diff_org_leaf_der = build_custom_test_cert(
+    309UL,
+    Some("Org B"),
+    "Shared CA CN",
+    Some("Org B"),
+    "orgb.local",
+    sign_priv.public_key(),
+    root_priv,
+    _ => (),
+  )
+  let diff_org_leaf = @x509.Certificate::from_der(diff_org_leaf_der)
+  assert_eq(diff_org_leaf.issuer_cn, root_pl0.subject_cn)
+  assert_true(
+    catch_x509(() => diff_org_leaf.verify_issued_by(root_pl0))
+    is Some(@x509.X509Error::ChainVerificationFailed(_)),
+  )
+}

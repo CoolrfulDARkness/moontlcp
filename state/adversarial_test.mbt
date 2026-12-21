@@ -1493,3 +1493,59 @@ test "adversarial 26: ApplicationData sent after peer CloseNotify rejected with 
   assert_true(ok)
   assert_true(s2.is_failed())
 }
+
+///|
+test "adversarial 27: empty PRNG seed fails closed on both client and server" {
+  let pki = @x509.generate_test_pki(b"adv-27")
+  // Client with empty seed fails closed on start_handshake
+  let c_bad = @state.ClientConn::new({
+    trust_anchors: [pki.ca_cert],
+    cipher_suites: [@handshake.EccSm4GcmSm3],
+    client_certs: None,
+    resume_session: None,
+    seed: b"",
+  })
+  let c_rejected = try {
+    ignore(c_bad.start_handshake())
+    false
+  } catch {
+    @state.CryptoError(_) => true
+    _ => false
+  }
+  assert_true(c_rejected)
+  assert_true(c_bad.is_failed())
+
+  // Server with empty seed fails closed on feed with InternalError Fatal Alert
+  let c_good = @state.ClientConn::new({
+    trust_anchors: [pki.ca_cert],
+    cipher_suites: [@handshake.EccSm4GcmSm3],
+    client_certs: None,
+    resume_session: None,
+    seed: b"adv-27-valid-client-seed",
+  })
+  let s_bad = @state.ServerConn::new({
+    sign_cert: pki.server_sign_cert,
+    sign_priv: pki.server_sign_priv,
+    enc_cert: pki.server_enc_cert,
+    enc_priv: pki.server_enc_priv,
+    cipher_suites: [@handshake.EccSm4GcmSm3],
+    require_client_cert: false,
+    client_trust_anchors: [],
+    session_store: None,
+    seed: b"",
+  })
+  let ch = c_good.start_handshake()
+  let s_rejected = try {
+    ignore(s_bad.feed(ch[:]))
+    false
+  } catch {
+    @state.CryptoError(_) => true
+    _ => false
+  }
+  assert_true(s_rejected)
+  assert_true(s_bad.is_failed())
+  adv_assert_plaintext_fatal_alert(
+    s_bad.take_outbound(),
+    @handshake.InternalError,
+  )
+}

@@ -54,6 +54,7 @@ pub struct Certificate {
   is_ca : Bool
   key_usage : KeyUsage?
   signature_der : Bytes
+  // private fields
 }
 pub fn Certificate::from_der(Bytes) -> Self raise X509Error
 pub fn Certificate::from_pem(String) -> Array[Self] raise X509Error
