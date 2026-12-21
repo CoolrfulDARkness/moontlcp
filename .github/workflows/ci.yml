@@ -230,7 +230,7 @@ jobs:
           curl -fsSL https://github.com/Tongsuo-Project/Tongsuo/archive/refs/tags/8.4.0.tar.gz -o "$work/tongsuo.tar.gz"
           tar -xzf "$work/tongsuo.tar.gz" -C "$work"
           cd "$work/Tongsuo-8.4.0"
-          ./config --prefix="$HOME/.cache/tongsuo-8.4.0" enable-ntls no-shared no-tests no-docs
+          ./config --prefix="$HOME/.cache/tongsuo-8.4.0" enable-ntls no-shared no-tests
           make -j"$(nproc)"
           make install_sw
 
