@@ -1,0 +1,25 @@
+pkgtype(kind: "foreign_library")
+
+import {
+  "CoolrfulDARkness/moontlcp/crypto/sm2",
+  "CoolrfulDARkness/moontlcp/handshake",
+  "CoolrfulDARkness/moontlcp/state",
+  "CoolrfulDARkness/moontlcp/x509",
+}
+
+options(
+  link: {
+    "js": {
+      "exports": [
+        "bridge_gen_test_pki",
+        "bridge_new_client",
+        "bridge_new_server",
+        "bridge_poll_out",
+        "bridge_feed_in",
+        "bridge_send_app",
+        "bridge_close",
+      ],
+      "format": "esm",
+    },
+  },
+)

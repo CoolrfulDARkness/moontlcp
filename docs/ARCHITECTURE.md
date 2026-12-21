@@ -17,7 +17,7 @@ flowchart TD
         SM9ROOT["sm9 (SM9 IBC facade)"]
         CMD["cmd/main (6-Stage Live CLI)"]
         BENCH["bench (23 Unified Benches)"]
-        HARNESS["harness (OpenSSL 3.5.6 Interop)"]
+        HARNESS["harness (OpenSSL 3.5.6 + Tongsuo TLCP Interop)"]
     end
 
     subgraph Proto["TLCP 1.1 Sans-I/O 协议栈 (PKI)"]
@@ -88,7 +88,7 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | `crypto/ct` | `ct_eq`、`ct_eq_view`、`ct_is_zero_u32`、`ct_eq_u32`、`ct_lt_u32`、`ct_select_u32`、`ct_select_byte`、`zeroize` | `crypto/sm2`、`crypto/sm4`、`record`、`state` | `sm9/hash::ct_eq_bytes` 直接委托 `@ct.ct_eq_view`；`sm9/enc` 与 `sm9/keyex` 常量时间验证 |
 | `crypto/sm3` | 唯一 SM3 压缩与流式引擎（`Sm3::new`/`reset`/`clone`/`update`/`update_view`/`update_byte`/`finalize`） | `crypto/sm2`、`record`、`handshake`、`state` | `sm9/hash::Sm3` 薄包装直接委托 `@core_sm3.Sm3`，零重复压缩逻辑 |
-| `crypto/sm4` | 唯一 SM4 S-box 与 32 轮密钥核（`ecb_encrypt_pkcs7`/`ecb_decrypt_pkcs7`、`cbc_*`、`ctr_crypt`、`gcm_*`） | `record`（CBC/GCM）、`state`、`harness` | `sm9/enc`（GB/T 38635.4 A.3 `Sm4EcbPkcs7`）与 `sm9` 门面直接调用 `@sm4.Sm4Key::new` + `ecb_*_pkcs7` |
+| `crypto/sm4` | 唯一零查表 bit-sliced SM4 S-box 与 32 轮密钥核（`ecb_encrypt_pkcs7`/`ecb_decrypt_pkcs7`、`cbc_*`、`ctr_crypt`、`gcm_*`） | `record`（CBC/GCM）、`state`、`harness` | `sm9/enc`（GB/T 38635.4 A.3 `Sm4EcbPkcs7`）与 `sm9` 门面直接调用 `@sm4.Sm4Key::new` + `ecb_*_pkcs7` |
 
 ### 1.2 全仓包职责与 `.mbti` 公共接口边界
 

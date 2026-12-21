@@ -195,3 +195,52 @@ jobs:
             }
           }
           Write-Host "OpenSSL on runner does not advertise SM3/SM4-GCM; skipping interop harness."
+
+  tongsuo-tlcp-interop:
+    name: Linux Tongsuo (enable-ntls) Bidirectional TLCP 1.1 Interop
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Tongsuo 8.4.0 (enable-ntls)
+        id: cache-tongsuo
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/tongsuo-8.4.0
+          key: tongsuo-8.4.0-ntls-static-v1-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build Tongsuo 8.4.0 with enable-ntls
+        if: steps.cache-tongsuo.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cache/tongsuo-8.4.0"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          curl -fsSL https://github.com/Tongsuo-Project/Tongsuo/archive/refs/tags/8.4.0.tar.gz -o "$work/tongsuo.tar.gz"
+          tar -xzf "$work/tongsuo.tar.gz" -C "$work"
+          cd "$work/Tongsuo-8.4.0"
+          ./config --prefix="$HOME/.cache/tongsuo-8.4.0" enable-ntls no-shared no-tests no-docs
+          make -j"$(nproc)"
+          make install_sw
+
+      - name: Verify Tongsuo NTLS support
+        run: |
+          "$HOME/.cache/tongsuo-8.4.0/bin/openssl" version
+          "$HOME/.cache/tongsuo-8.4.0/bin/openssl" s_client -help 2>&1 | grep -F -- "-enable_ntls"
+
+      - name: Run live bidirectional Tongsuo <-> MoonTLCP TLCP 1.1 interop (GCM + CBC)
+        run: |
+          set -euo pipefail
+          TONGSUO_BIN="$HOME/.cache/tongsuo-8.4.0/bin/openssl" python3 harness/interop_tongsuo.py --require-tongsuo
+          test -z "$(git status --short)"

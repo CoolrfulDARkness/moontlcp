@@ -11,40 +11,8 @@ pub const SM4_BLOCK_SIZE : Int32 = 16
 pub const SM4_GCM_TAG_SIZE : Int32 = 16
 
 ///|
-/// GB/T 32907-2016 SM4 S-box constant data. Only ever read through
-/// `tau`, which touches all 256 entries at public indices and selects
-/// by mask — the secret byte never becomes a memory address.
-let sbox : FixedArray[Byte] = [
-  b'\xd6', b'\x90', b'\xe9', b'\xfe', b'\xcc', b'\xe1', b'\x3d', b'\xb7', b'\x16',
-  b'\xb6', b'\x14', b'\xc2', b'\x28', b'\xfb', b'\x2c', b'\x05', b'\x2b', b'\x67',
-  b'\x9a', b'\x76', b'\x2a', b'\xbe', b'\x04', b'\xc3', b'\xaa', b'\x44', b'\x13',
-  b'\x26', b'\x49', b'\x86', b'\x06', b'\x99', b'\x9c', b'\x42', b'\x50', b'\xf4',
-  b'\x91', b'\xef', b'\x98', b'\x7a', b'\x33', b'\x54', b'\x0b', b'\x43', b'\xed',
-  b'\xcf', b'\xac', b'\x62', b'\xe4', b'\xb3', b'\x1c', b'\xa9', b'\xc9', b'\x08',
-  b'\xe8', b'\x95', b'\x80', b'\xdf', b'\x94', b'\xfa', b'\x75', b'\x8f', b'\x3f',
-  b'\xa6', b'\x47', b'\x07', b'\xa7', b'\xfc', b'\xf3', b'\x73', b'\x17', b'\xba',
-  b'\x83', b'\x59', b'\x3c', b'\x19', b'\xe6', b'\x85', b'\x4f', b'\xa8', b'\x68',
-  b'\x6b', b'\x81', b'\xb2', b'\x71', b'\x64', b'\xda', b'\x8b', b'\xf8', b'\xeb',
-  b'\x0f', b'\x4b', b'\x70', b'\x56', b'\x9d', b'\x35', b'\x1e', b'\x24', b'\x0e',
-  b'\x5e', b'\x63', b'\x58', b'\xd1', b'\xa2', b'\x25', b'\x22', b'\x7c', b'\x3b',
-  b'\x01', b'\x21', b'\x78', b'\x87', b'\xd4', b'\x00', b'\x46', b'\x57', b'\x9f',
-  b'\xd3', b'\x27', b'\x52', b'\x4c', b'\x36', b'\x02', b'\xe7', b'\xa0', b'\xc4',
-  b'\xc8', b'\x9e', b'\xea', b'\xbf', b'\x8a', b'\xd2', b'\x40', b'\xc7', b'\x38',
-  b'\xb5', b'\xa3', b'\xf7', b'\xf2', b'\xce', b'\xf9', b'\x61', b'\x15', b'\xa1',
-  b'\xe0', b'\xae', b'\x5d', b'\xa4', b'\x9b', b'\x34', b'\x1a', b'\x55', b'\xad',
-  b'\x93', b'\x32', b'\x30', b'\xf5', b'\x8c', b'\xb1', b'\xe3', b'\x1d', b'\xf6',
-  b'\xe2', b'\x2e', b'\x82', b'\x66', b'\xca', b'\x60', b'\xc0', b'\x29', b'\x23',
-  b'\xab', b'\x0d', b'\x53', b'\x4e', b'\x6f', b'\xd5', b'\xdb', b'\x37', b'\x45',
-  b'\xde', b'\xfd', b'\x8e', b'\x2f', b'\x03', b'\xff', b'\x6a', b'\x72', b'\x6d',
-  b'\x6c', b'\x5b', b'\x51', b'\x8d', b'\x1b', b'\xaf', b'\x92', b'\xbb', b'\xdd',
-  b'\xbc', b'\x7f', b'\x11', b'\xd9', b'\x5c', b'\x41', b'\x1f', b'\x10', b'\x5a',
-  b'\xd8', b'\x0a', b'\xc1', b'\x31', b'\x88', b'\xa5', b'\xcd', b'\x7b', b'\xbd',
-  b'\x2d', b'\x74', b'\xd0', b'\x12', b'\xb8', b'\xe5', b'\xb4', b'\xb0', b'\x89',
-  b'\x69', b'\x97', b'\x4a', b'\x0c', b'\x96', b'\x77', b'\x7e', b'\x65', b'\xb9',
-  b'\xf1', b'\x09', b'\xc5', b'\x6e', b'\xc6', b'\x84', b'\x18', b'\xf0', b'\x7d',
-  b'\xec', b'\x3a', b'\xdc', b'\x4d', b'\x20', b'\x79', b'\xee', b'\x5f', b'\x3e',
-  b'\xd7', b'\xcb', b'\x39', b'\x48',
-]
+/// Lane mask for 4-byte SWAR bit-slicing inside a `UInt32` (bit 0 of each byte).
+const ONE4 : UInt32 = 0x01010101U
 
 ///|
 let ck : FixedArray[UInt32] = [
@@ -61,45 +29,149 @@ fn rotl32(x : UInt32, n : Int32) -> UInt32 {
 }
 
 ///|
-/// Constant-time SM4 S-box τ (GB/T 32907-2016), fused over the four bytes of
-/// the input word.
+/// Zero-table constant-time SM4 S-box τ (GB/T 32907-2016), evaluating all four
+/// bytes of `a` in parallel via 4-lane SWAR bit-slicing over a Canright
+/// normal-basis composite-field tower `GF(2^8) ≅ GF(((2^2)^2)^2)`.
 ///
-/// The full 256-entry table is read in a fixed public order every call and
-/// each byte's entry is picked by an all-ones mask, so the set of memory
-/// addresses touched is independent of the secret word (same constant-time
-/// selection principle as the SM2/SM9 window tables). NOTE: unlike AES, the
-/// SM4 S-box admits no known affine-over-inverse algebraic construction — an
-/// exhaustive search over all 30 irreducible degree-8 polynomials x 15 bit
-/// permutations (identity / bit-reversal / all 8-bit rotations) x 256 XOR
-/// offsets x both composition orders (affine∘inverse and inverse∘affine)
-/// yields 0 matches — so the branchless masked scan is the constant-time
-/// technique of choice; the single fused scan amortizes its loop overhead
-/// across the four byte lookups.
+/// Algebraic identity (GB/T 32907):
+///   `S(x) = A(Inv_{0x1F5}(A(x) ⊕ 0xD3)) ⊕ 0xD3`
+/// where `0x1F5 = x^8 + x^7 + x^6 + x^5 + x^4 + x^2 + 1` and `A` is the 8x8
+/// binary circulant matrix with row 0 = `0xA7` (`rotl8(0xA7, i)`).
+///
+/// Folding the tower isomorphism `M` into the input/output affine maps
+/// (`L_in = M·A`, `c_in = M(0xD3) = 0xC2`, `L_out = A·M^-1`, `c_out = 0xD3`)
+/// yields a pure bitwise (`&`, `|`, `^`, shifts) circuit with zero lookup
+/// tables, zero memory accesses, and zero secret-dependent branches.
 fn tau(a : UInt32) -> UInt32 {
-  // Fused constant-time S-box: one masked scan over all 256 entries computes
-  // all four byte substitutions of the word (public indices, mask selection),
-  // amortizing the scan loop overhead across the four lookups.
-  let b0 = (a >> 24) & 0xFFU
-  let b1 = (a >> 16) & 0xFFU
-  let b2 = (a >> 8) & 0xFFU
-  let b3 = a & 0xFFU
-  let mut acc0 = 0U
-  let mut acc1 = 0U
-  let mut acc2 = 0U
-  let mut acc3 = 0U
-  for j = 0; j < 256; j = j + 1 {
-    let t = sbox[j].to_uint()
-    let ju = j.reinterpret_as_uint()
-    let d0 = b0 ^ ju
-    acc0 = acc0 ^ (t & (((d0 | (0U - d0)) >> 31) - 1U))
-    let d1 = b1 ^ ju
-    acc1 = acc1 ^ (t & (((d1 | (0U - d1)) >> 31) - 1U))
-    let d2 = b2 ^ ju
-    acc2 = acc2 ^ (t & (((d2 | (0U - d2)) >> 31) - 1U))
-    let d3 = b3 ^ ju
-    acc3 = acc3 ^ (t & (((d3 | (0U - d3)) >> 31) - 1U))
-  }
-  (acc0 << 24) | (acc1 << 16) | (acc2 << 8) | acc3
+  // Unpack the 4 bytes of `a` into 8 SWAR bit-planes (lanes at bits 0, 8, 16, 24).
+  let x0 = a & ONE4
+  let x1 = (a >> 1) & ONE4
+  let x2 = (a >> 2) & ONE4
+  let x3 = (a >> 3) & ONE4
+  let x4 = (a >> 4) & ONE4
+  let x5 = (a >> 5) & ONE4
+  let x6 = (a >> 6) & ONE4
+  let x7 = (a >> 7) & ONE4
+
+  // Input affine layer: u = M(A(x) ^ 0xD3) = L_in(x) ^ 0xC2 (12 XORs + 3 flips)
+  let t0 = x4 ^ x6
+  let t1 = x0 ^ t0
+  let u0 = x1 ^ x2 ^ x5
+  let u1 = x2 ^ t0 ^ ONE4
+  let u2 = x1 ^ x7
+  let u3 = x3 ^ x5 ^ x6 ^ x7
+  let u4 = x5 ^ t1
+  let u5 = x0 ^ x1 ^ x6
+  let u6 = t1 ^ ONE4
+  let u7 = x2 ^ ONE4
+
+  // GF(2^8) normal-basis inversion with tower constant nu = 0x7 in GF(2^4):
+  //   u = (u_hi, u_lo) = ((u7,u6,u5,u4), (u3,u2,u1,u0))
+  //   s = u_hi ^ u_lo;  sq = s^2 * nu
+  let s0 = u4 ^ u0
+  let s1 = u5 ^ u1
+  let s2 = u6 ^ u2
+  let s3 = u7 ^ u3
+  let sq0 = s3
+  let sq1 = s2
+  let sq2 = s0 ^ s1 ^ s3
+  let sq3 = s1 ^ s2
+
+  // Reusable GF(2^2) sums for u_hi and u_lo
+  let uh_s1 = u7 ^ u5
+  let uh_s0 = u6 ^ u4
+  let ul_s1 = u3 ^ u1
+  let ul_s0 = u2 ^ u0
+
+  // m = u_hi * u_lo in GF(2^4)
+  let mt_ab = (uh_s1 ^ uh_s0) & (ul_s1 ^ ul_s0)
+  let mt_p1 = uh_s1 & ul_s1
+  let mt_p0 = uh_s0 & ul_s0
+  let mt1 = mt_p0 ^ mt_ab
+  let mt0 = mt_p1 ^ mt_p0
+  let mh_ab = (u7 ^ u6) & (u3 ^ u2)
+  let m3 = (u7 & u3) ^ mh_ab ^ mt1
+  let m2 = (u6 & u2) ^ mh_ab ^ mt0
+  let ml_ab = (u5 ^ u4) & (u1 ^ u0)
+  let m1 = (u5 & u1) ^ ml_ab ^ mt1
+  let m0 = (u4 & u0) ^ ml_ab ^ mt0
+
+  // d = sq ^ m, then di = d^(-1) in GF(2^4)
+  let d0 = sq0 ^ m0
+  let d1 = sq1 ^ m1
+  let d2 = sq2 ^ m2
+  let d3 = sq3 ^ m3
+  let ds1 = d3 ^ d1
+  let ds0 = d2 ^ d0
+  let dp_ab = (d3 ^ d2) & (d1 ^ d0)
+  let c1 = ds1 ^ (d3 & d1) ^ dp_ab
+  let c0 = ds1 ^ ds0 ^ (d2 & d0) ^ dp_ab
+  // c^(-1) in GF(2^2) normal basis is (c0, c1)
+  let ci_s = c0 ^ c1
+  let dh_ab = (d1 ^ d0) & ci_s
+  let di3 = (d1 & c0) ^ dh_ab
+  let di2 = (d0 & c1) ^ dh_ab
+  let dl_ab = (d3 ^ d2) & ci_s
+  let di1 = (d3 & c0) ^ dl_ab
+  let di0 = (d2 & c1) ^ dl_ab
+
+  // Reusable GF(2^2) sums for di
+  let di_s1 = di3 ^ di1
+  let di_s0 = di2 ^ di0
+  let di_s01 = di_s1 ^ di_s0
+  let di_hi_s = di3 ^ di2
+  let di_lo_s = di1 ^ di0
+
+  // v_hi = u_lo * di in GF(2^4) -> (v7, v6, v5, v4)
+  let vht_ab = (ul_s1 ^ ul_s0) & di_s01
+  let vht_p1 = ul_s1 & di_s1
+  let vht_p0 = ul_s0 & di_s0
+  let vht1 = vht_p0 ^ vht_ab
+  let vht0 = vht_p1 ^ vht_p0
+  let vhh_ab = (u3 ^ u2) & di_hi_s
+  let v7 = (u3 & di3) ^ vhh_ab ^ vht1
+  let v6 = (u2 & di2) ^ vhh_ab ^ vht0
+  let vhl_ab = (u1 ^ u0) & di_lo_s
+  let v5 = (u1 & di1) ^ vhl_ab ^ vht1
+  let v4 = (u0 & di0) ^ vhl_ab ^ vht0
+
+  // v_lo = u_hi * di in GF(2^4) -> (v3, v2, v1, v0)
+  let vlt_ab = (uh_s1 ^ uh_s0) & di_s01
+  let vlt_p1 = uh_s1 & di_s1
+  let vlt_p0 = uh_s0 & di_s0
+  let vlt1 = vlt_p0 ^ vlt_ab
+  let vlt0 = vlt_p1 ^ vlt_p0
+  let vlh_ab = (u7 ^ u6) & di_hi_s
+  let v3 = (u7 & di3) ^ vlh_ab ^ vlt1
+  let v2 = (u6 & di2) ^ vlh_ab ^ vlt0
+  let vll_ab = (u5 ^ u4) & di_lo_s
+  let v1 = (u5 & di1) ^ vll_ab ^ vlt1
+  let v0 = (u4 & di0) ^ vll_ab ^ vlt0
+
+  // Output affine layer: y = A(M^-1(v)) ^ 0xD3 = L_out(v) ^ 0xD3 (12 XORs + 5 flips)
+  let o0 = v4 ^ v5
+  let o1 = v0 ^ o0
+  let o2 = v1 ^ v3
+  let o3 = v6 ^ o1
+  let o4 = o1 ^ o2
+  let y0 = v6 ^ ONE4
+  let y1 = v2 ^ v4 ^ v6 ^ ONE4
+  let y2 = o3
+  let y3 = v7 ^ o0 ^ o2
+  let y4 = v1 ^ v7 ^ o3 ^ ONE4
+  let y5 = v2 ^ o4
+  let y6 = v1 ^ ONE4
+  let y7 = o4 ^ ONE4
+
+  // Pack the 8 bit-planes back into a 4-byte UInt32 word
+  y0 |
+  (y1 << 1) |
+  (y2 << 2) |
+  (y3 << 3) |
+  (y4 << 4) |
+  (y5 << 5) |
+  (y6 << 6) |
+  (y7 << 7)
 }
 
 ///|
