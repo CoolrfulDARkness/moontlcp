@@ -1,3 +1,8 @@
+// The SM3 test vector ("abc") prefix checked in this file is published in
+// GB/T 32905-2016 Appendix A and is used solely for conformance verification
+// of this repository's pure MoonBit implementation. Source standard and vector
+// provenance are documented in THIRD_PARTY_NOTICES.md (Section 2).
+
 ///|
 /// Blackbox integration tests for the root `CoolrfulDARkness/moontlcp` facade API.
 

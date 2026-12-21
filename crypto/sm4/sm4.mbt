@@ -12,7 +12,7 @@ pub const SM4_GCM_TAG_SIZE : Int32 = 16
 
 ///|
 /// GB/T 32907-2016 SM4 S-box constant data. Only ever read through
-/// `sbox_ct`, which touches all 256 entries at public indices and selects
+/// `tau`, which touches all 256 entries at public indices and selects
 /// by mask — the secret byte never becomes a memory address.
 let sbox : FixedArray[Byte] = [
   b'\xd6', b'\x90', b'\xe9', b'\xfe', b'\xcc', b'\xe1', b'\x3d', b'\xb7', b'\x16',

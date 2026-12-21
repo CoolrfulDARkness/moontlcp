@@ -73,7 +73,7 @@ moon run --target wasm cmd/main
 5. TLCP 实时安全对抗演练（GCM Tag 翻转 → `BadRecordMac` + Fatal Alert；TLS 1.2 `0x0303` 降级 → `ProtocolVersion` + Fatal Alert）；
 6. **GB/T 38635-2020 SM9 BN256 IBC 全流程实景演练**（基于共享 SM3/SM4/CT 核心：KGC 密钥派生 + 双线性对 + SM9 签验与篡改拦截 + KEM/PKE `KdfXor` & `Sm4EcbPkcs7` 加解密 + SM9 密钥交换双向确认）。
 
-### 5. 运行全量三端测试（175/175 通过，0 警告）与外部消费端验证
+### 5. 运行全量三端测试（176/176 通过，0 警告）与外部消费端验证
 ```bash
 moon test --target wasm -d
 moon test --target js -d
@@ -209,12 +209,12 @@ moontlcp/
 ├── cmd/main/                   # 6 阶段一键可运行实景演示 CLI（TLCP 1.1 + SM9）
 ├── bench/                      # 23 项跨后端统一性能基准套件 (moon bench)
 ├── harness/                    # OpenSSL 3.5.6 ⇄ MoonTLCP 实时双向跨语言对拍 Harness
-├── .github/workflows/          # 三端 CI（ci.yml）与 GitHub Pages 自动部署（pages.yml）
+├── .github/workflows/          # 三端 CI（ci.yml）、GitHub Pages 自动部署（pages.yml）与已发布包消费验证（consumer-verify.yml）
 ├── THIRD_PARTY_NOTICES.md      # 国标/RFC 向量溯源与外部参考合规声明
 └── docs/
     ├── ARCHITECTURE.md         # 统一分层架构、TLCP + SM9 标准覆盖矩阵与共享原语去重说明
-    ├── VERIFICATION_LOG.md     # 五层验证闭环、三端回归实测与研发抓虫实录
     ├── CONSTANT_TIME.md        # 恒定时间审计清单：逐访问点分类、修复对照与实测代价
+    ├── VERIFICATION_LOG.md     # 五层验证闭环、三端回归实测与研发抓虫实录
     ├── SECURITY_AUDIT.md       # P0/P1 安全审计缺陷修复清单与威胁模型
     ├── DEFENSE_QA.md           # 决赛评委白板硬核问答速查表
     └── ROADMAP.md              # 面向未来的演进路线图（v0.4.0 → v1.0.0+）

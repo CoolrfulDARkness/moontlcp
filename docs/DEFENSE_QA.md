@@ -17,7 +17,7 @@
 
 ## Q2：SM2 底层椭圆曲线算术如何兼顾高性能与恒定时间？Solinas 约简与 4-bit 固定窗口怎么落地？
 
-**一句话定调**：`crypto/sm2/field.mbt` 与 `crypto/sm2/curve.mbt` 采用 **8×32-bit 小端 limb + `UInt64` 中间积 + SM2 素数 Solinas 快速约简 + 4-bit 固定窗口恒定时间标量乘**，在纯 MoonBit 零 FFI 下 Native 单次 SM2 签验仅 ~2.5–3.3 ms。
+**一句话定调**：`crypto/sm2/field.mbt` 与 `crypto/sm2/curve.mbt` 采用 **8×32-bit 小端 limb + `UInt64` 中间积 + SM2 素数 Solinas 快速约简 + 4-bit 固定窗口恒定时间标量乘**，在纯 MoonBit 零 FFI 且完成全路径恒定时间控制流统一后，Native MSVC 单次 SM2 签验实测约 ~9.5–15.1 ms（签名 9.49 ms、验签 15.08 ms，详见 [`docs/CONSTANT_TIME.md`](CONSTANT_TIME.md) §3.3）。
 
 - **Solinas 快速约简（`mod p`）**：利用 SM2 素数特殊结构 $p = 2^{256} - 2^{224} - 2^{96} + 2^{64} - 1$，将 512-bit 乘积高 8 个 32-bit limb 通过线性加减折叠约简到 256-bit，完全避免大整数除法；标量域 $\mathbb{F}_n$ 则使用 **CIOS Montgomery 乘法**。
 - **恒定时间求逆与开方**：基于 Fermat 小定理（`p - 2`、`n - 2`）与固定加法链完成，全程无秘密依赖条件分支（区别于变步长扩展欧几里得）。

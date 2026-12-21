@@ -1,3 +1,22 @@
+// Official test vectors embedded in this self-test demo CLI:
+// - GB/T 32905-2016 Appendix A SM3 ("abc") and GB/T 32907-2016 Appendix A SM4
+//   single-block vector — used solely for live conformance self-testing of this
+//   repository's pure MoonBit implementation (provenance documented in
+//   THIRD_PARTY_NOTICES.md, Section 2).
+// - IETF RFC 8998 Appendix A.1 SM4-GCM official test vector (June 2021) —
+//   a Code Component extracted from IETF RFC 8998:
+//   Copyright (c) 2021 IETF Trust and the persons identified as authors
+//   of the code. All rights reserved.
+//
+//   Redistribution and use in source and binary forms, with or without
+//   modification, is permitted pursuant to, and subject to the license
+//   terms contained in, the Revised BSD License set forth in Section 4.c
+//   of the IETF Trust's Legal Provisions Relating to IETF Documents
+//   (https://trustee.ietf.org/license-info).
+//
+//   This code is derived from IETF RFC 8998. Please reproduce this note
+//   if possible.
+
 ///|
 /// MoonTLCP One-Click End-to-End Live Verification & Security Demo CLI.
 ///
@@ -758,7 +777,7 @@ fn demo_sm9_ibc_suite() -> Unit {
 ///|
 fn main {
   println(
-    "MoonTLCP v0.3.4 — Pure MoonBit Unified GM Stack (TLCP 1.1 PKI + SM9 BN256 IBC)",
+    "MoonTLCP v0.3.5 — Pure MoonBit Unified GM Stack (TLCP 1.1 PKI + SM9 BN256 IBC)",
   )
   demo_crypto_self_test()
   let _ = try {

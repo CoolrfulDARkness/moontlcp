@@ -1,3 +1,9 @@
+// The SM3 test vector ("abc") embedded in this file is published in
+// GB/T 32905-2016 Appendix A and is used solely for byte-for-byte conformance
+// verification of this repository's pure MoonBit implementation. Source
+// standard and vector provenance are documented in THIRD_PARTY_NOTICES.md
+// (Section 2).
+
 ///|
 test "facade constants, utility helpers, and pairing infinity identities" {
   assert_eq(HID_SIGN, b'\x01')

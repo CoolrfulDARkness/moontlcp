@@ -1,6 +1,6 @@
 // Whitebox test: constant-time SM4 S-box equivalence against the GB/T 32907-2016
 // reference S-box. The 256 reference values below are an independent in-test copy
-// of the standard's S-box used solely as the comparison oracle for `sbox_ct`
+// of the standard's S-box used solely as the comparison oracle for `tau`
 // (provenance documented in THIRD_PARTY_NOTICES.md, Section 2).
 
 ///|

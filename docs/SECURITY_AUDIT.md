@@ -76,11 +76,11 @@
 ### [AUD-08 · P1] SM9 BN256 子群校验、IND-CCA2 密文防护与共享核零重复验证
 - **风险描述**：
   1. BN256 的扭转曲线 `G2` 存在非素数阶余因子（cofactor），未校子群的伪造点可引发小群/无效曲线攻击；
-  2. SM9 PKE 解密若区分 `C1` 错误、`K1==0`、`C3` MAC 错误与 PKCS#7 填充错误，会暴露 IND-CCA2 预言机；
+  2. SM9 PKE 解密若区分 `K1==0`、`C3` MAC 错误与 PKCS#7 填充错误等配对后秘密相关校验失败，会暴露 IND-CCA2 / padding 预言机；
   3. 同仓并存多份 SM3/SM4 实现会导致侧信道修复漂移。
 - **修复措施**：
   1. `sm9/ec` 在 `G2Affine` 反序列化入口强制执行 `is_in_subgroup` 素数阶子群检验，拦截 wrong-twist 与 cofactor 攻击；
-  2. `sm9/enc::decrypt` 对所有校验失败统一返回 `Err("decryption failed")`，且强制加密熵 `>= 32B`、KDF 长度 `<= 16 MiB`；
+  2. `sm9/enc::decrypt` 在配对前对公开密文结构执行严格校验（如过短密文或非法 `C1` 曲线点直接拒绝），对配对后全部秘密相关校验（`K1==0`、`C3` MAC 与 PKCS#7 填充）以恒定时间统一返回 `Err("decryption failed")`，且强制加密熵 `>= 32B`、KDF 长度 `<= 16 MiB`；
   3. 静态审查确认 `sm9/hash` 100% 委托 `crypto/sm3` + `crypto/ct`，`sm9/enc` 直调 `crypto/sm4::Sm4Key::ecb_*_pkcs7`，全仓 0 处重复 SM3 压缩或 SM4 S-box 实现。
 - **回归验证**：`sm9/{ec,sign,keyex,enc}/*_test.mbt`、`sm9/sm9_test.mbt`。
 
