@@ -86,35 +86,37 @@ test "end-to-end TLCP 1.1 handshake and bidirectional data across all 4 national
   ]
   for idx = 0; idx < suites.length(); idx = idx + 1 {
     let suite = suites[idx]
-    let c_cfg = @state.ClientConfig::{
-      trust_anchors: [pki.ca_cert],
-      cipher_suites: [suite],
-      client_certs: if suite.is_ecdhe() {
-        Some(
-          (
-            pki.client_sign_cert,
-            pki.client_sign_priv,
-            pki.client_enc_cert,
-            pki.client_enc_priv,
-          ),
-        )
-      } else {
-        None
-      },
-      resume_session: None,
-      seed: make_payload(32, 10 + idx),
-    }
-    let s_cfg = @state.ServerConfig::{
-      sign_cert: pki.server_sign_cert,
-      sign_priv: pki.server_sign_priv,
-      enc_cert: pki.server_enc_cert,
-      enc_priv: pki.server_enc_priv,
-      cipher_suites: [suite],
-      require_client_cert: suite.is_ecdhe(),
-      client_trust_anchors: [pki.ca_cert],
-      session_store: None,
-      seed: make_payload(32, 20 + idx),
-    }
+    let c_cfg = @state.ClientConfig::new(
+        [pki.ca_cert()],
+        make_payload(32, 10 + idx),
+      )
+      .with_cipher_suites([suite])
+      .with_client_certs(
+        if suite.is_ecdhe() {
+          Some(
+            (
+              pki.client_sign_cert(),
+              pki.client_sign_priv(),
+              pki.client_enc_cert(),
+              pki.client_enc_priv(),
+            ),
+          )
+        } else {
+          None
+        },
+      )
+      .with_resume_session(None)
+    let s_cfg = @state.ServerConfig::new(
+        pki.server_sign_cert(),
+        pki.server_sign_priv(),
+        pki.server_enc_cert(),
+        pki.server_enc_priv(),
+        make_payload(32, 20 + idx),
+      )
+      .with_cipher_suites([suite])
+      .with_require_client_cert(suite.is_ecdhe())
+      .with_client_trust_anchors([pki.ca_cert()])
+      .with_session_store(None)
     let client = @state.ClientConn::new(c_cfg)
     let server = @state.ServerConn::new(s_cfg)
     let (c_done, s_done) = run_handshake(client, server)
@@ -147,31 +149,34 @@ test "end-to-end TLCP 1.1 handshake and bidirectional data across all 4 national
 ///|
 test "mutual TLCP (mTLCP) on static ECC suite verifies both dual-certificate bundles" {
   let pki = @x509.generate_test_pki(b"moontlcp-ecc-mtls")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"client-mtls-seed")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"client-mtls-seed",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"server-mtls-seed",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"server-mtls-seed",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let (c_done, s_done) = run_handshake(client, server)
   assert_true(c_done)
   assert_true(s_done)
@@ -179,8 +184,8 @@ test "mutual TLCP (mTLCP) on static ECC suite verifies both dual-certificate bun
   assert_true(server.peer_certs() is Some(_))
   match server.peer_certs() {
     Some(bundle) => {
-      assert_eq(bundle.sign_cert.raw_der, pki.client_sign_cert.raw_der)
-      assert_eq(bundle.enc_cert.raw_der, pki.client_enc_cert.raw_der)
+      assert_eq(bundle.sign_cert.raw_der, pki.client_sign_cert().raw_der)
+      assert_eq(bundle.enc_cert.raw_der, pki.client_enc_cert().raw_der)
     }
     None => assert_true(false)
   }
@@ -190,24 +195,25 @@ test "mutual TLCP (mTLCP) on static ECC suite verifies both dual-certificate bun
 test "large >40KB multi-fragment transfer over CBC and GCM" {
   let pki = @x509.generate_test_pki(b"moontlcp-large-transfer")
   for suite in [@handshake.EccSm4CbcSm3, @handshake.EccSm4GcmSm3] {
-    let client = @state.ClientConn::new({
-      trust_anchors: [pki.ca_cert],
-      cipher_suites: [suite],
-      client_certs: None,
-      resume_session: None,
-      seed: b"large-client",
-    })
-    let server = @state.ServerConn::new({
-      sign_cert: pki.server_sign_cert,
-      sign_priv: pki.server_sign_priv,
-      enc_cert: pki.server_enc_cert,
-      enc_priv: pki.server_enc_priv,
-      cipher_suites: [suite],
-      require_client_cert: false,
-      client_trust_anchors: [],
-      session_store: None,
-      seed: b"large-server",
-    })
+    let client = @state.ClientConn::new(
+      @state.ClientConfig::new([pki.ca_cert()], b"large-client")
+      .with_cipher_suites([suite])
+      .with_client_certs(None)
+      .with_resume_session(None),
+    )
+    let server = @state.ServerConn::new(
+      @state.ServerConfig::new(
+        pki.server_sign_cert(),
+        pki.server_sign_priv(),
+        pki.server_enc_cert(),
+        pki.server_enc_priv(),
+        b"large-server",
+      )
+      .with_cipher_suites([suite])
+      .with_require_client_cert(false)
+      .with_client_trust_anchors([])
+      .with_session_store(None),
+    )
     ignore(run_handshake(client, server))
     let big_up = make_payload(42000, 1)
     let big_down = make_payload(35000, 2)
@@ -226,31 +232,34 @@ test "large >40KB multi-fragment transfer over CBC and GCM" {
 ///|
 test "1-byte trickle TCP delivery stress test across full ECDHE handshake and encrypted messaging" {
   let pki = @x509.generate_test_pki(b"moontlcp-1byte-trickle")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EcdheSm4CbcSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"trickle-client")
+    .with_cipher_suites([@handshake.EcdheSm4CbcSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"trickle-client",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EcdheSm4CbcSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"trickle-server",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"trickle-server",
+    )
+    .with_cipher_suites([@handshake.EcdheSm4CbcSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   fn feed_server_trickle(
     s : @state.ServerConn,
     wire : Bytes,
@@ -300,24 +309,25 @@ test "Session ID abbreviated handshake resumption and graceful CloseNotify" {
   let pki = @x509.generate_test_pki(b"moontlcp-session-resumption")
   let store = @state.SessionStore::new()
   // 1. Full handshake populates SessionStore
-  let c1 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"res-client-1",
-  })
-  let s1 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"res-server-1",
-  })
+  let c1 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"res-client-1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s1 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"res-server-1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   ignore(run_handshake(c1, s1))
   assert_true(!c1.is_resumed())
   assert_true(!s1.is_resumed())
@@ -326,34 +336,35 @@ test "Session ID abbreviated handshake resumption and graceful CloseNotify" {
     Some(sess) => sess
     None => abort("expected exported session")
   }
-  assert_eq(saved.session_id, c1.session_id())
-  assert_eq(saved.cipher_suite, @handshake.EccSm4GcmSm3)
-  assert_eq(saved.master_secret.length(), 48)
+  assert_eq(saved.session_id(), c1.session_id())
+  assert_eq(saved.cipher_suite(), @handshake.EccSm4GcmSm3)
+  assert_eq(saved.master_secret().length(), 48)
   // 2. Abbreviated handshake reuses session ID
-  let c2 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some(saved),
-    seed: b"res-client-2",
-  })
-  let s2 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"res-server-2",
-  })
+  let c2 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"res-client-2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(saved)),
+  )
+  let s2 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"res-server-2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let (c2_done, s2_done) = run_handshake(c2, s2)
   assert_true(c2_done)
   assert_true(s2_done)
   assert_true(c2.is_resumed())
   assert_true(s2.is_resumed())
-  assert_eq(c2.session_id(), saved.session_id)
+  assert_eq(c2.session_id(), saved.session_id())
   // Exchange encrypted data over resumed session
   let ping = b"resumed ping"
   let pong = b"resumed pong"
@@ -369,28 +380,29 @@ test "Session ID abbreviated handshake resumption and graceful CloseNotify" {
   let c_close_ev = c2.feed(s_close[:])
   assert_eq(c_close_ev, [@state.PeerClosed])
   // 3. Fallback to full handshake when session is evicted from store
-  store.remove(saved.session_id)
+  store.remove(saved.session_id())
   assert_eq(store.len(), 0)
-  let c3 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some(saved),
-    seed: b"res-client-3",
-  })
-  let s3 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"res-server-3",
-  })
+  let c3 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"res-client-3")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(saved)),
+  )
+  let s3 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"res-server-3",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   ignore(run_handshake(c3, s3))
   assert_true(!c3.is_resumed())
   assert_true(!s3.is_resumed())
-  assert_true(c3.session_id() != saved.session_id)
+  assert_true(c3.session_id() != saved.session_id())
 }

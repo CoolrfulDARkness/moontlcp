@@ -27,7 +27,7 @@ pub suberror StateError {
 
 ///|
 /// Deterministic SM3-based counter DRBG derived from caller-supplied `seed`.
-struct Prng {
+priv struct Prng {
   seed : Bytes
   mut counter : UInt64
 }
@@ -136,28 +136,28 @@ fn make_cipher_state(
 ) -> @record.CipherState raise StateError {
   if suite.is_gcm() {
     let key = if is_client_write {
-      kb.client_write_key
+      kb.client_write_key()
     } else {
-      kb.server_write_key
+      kb.server_write_key()
     }
     let iv = if is_client_write {
-      kb.client_write_iv
+      kb.client_write_iv()
     } else {
-      kb.server_write_iv
+      kb.server_write_iv()
     }
     @record.CipherState::new_gcm(key, iv) catch {
       _ => raise CryptoError("failed to initialize SM4-GCM cipher state")
     }
   } else {
     let key = if is_client_write {
-      kb.client_write_key
+      kb.client_write_key()
     } else {
-      kb.server_write_key
+      kb.server_write_key()
     }
     let mac_key = if is_client_write {
-      kb.client_mac_key
+      kb.client_mac_key()
     } else {
-      kb.server_mac_key
+      kb.server_mac_key()
     }
     @record.CipherState::new_cbc(key, mac_key) catch {
       _ => raise CryptoError("failed to initialize SM4-CBC cipher state")

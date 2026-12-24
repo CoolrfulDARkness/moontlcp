@@ -126,18 +126,17 @@ test "PBT: inspect_record_stream matches reference walk on arbitrary bytes" {
         let mut off = 0
         let mut err : String? = None
         while off < data.length() && err is None {
-          if out.length() >= @record.MAX_INSPECT_RECORDS {
-            err = Some("RecordOverflow:" + (out.length() + 1).to_string())
-          } else {
-            match ref_inspect_at(data[:], off) {
-              Ok((ct, maj, min, plen, total)) => {
+          match ref_inspect_at(data[:], off) {
+            Ok((ct, maj, min, plen, total)) =>
+              if out.length() >= @record.MAX_INSPECT_RECORDS {
+                err = Some("RecordOverflow:" + (out.length() + 1).to_string())
+              } else {
                 out.push(
                   (ct, maj, min, plen, total, off + @record.RECORD_HEADER_LEN),
                 )
                 off = off + total
               }
-              Err(e) => err = Some(e)
-            }
+            Err(e) => err = Some(e)
           }
         }
         match err {
@@ -207,6 +206,67 @@ test "inspect_record_stream MAX_INSPECT_RECORDS boundary (1024 ok, 1025 overflow
     err is Some(@record.RecordError::RecordOverflow(n)) &&
     n == @record.MAX_INSPECT_RECORDS + 1,
   )
+}
+
+///|
+test "inspect_record_stream 1024 complete records + truncated tail reports Incomplete" {
+  let empty_rec = b"\x17\x01\x01\x00\x00"
+  let base = FixedArray::make(
+    empty_rec.length() * @record.MAX_INSPECT_RECORDS,
+    b'\x00',
+  )
+  for i = 0; i < @record.MAX_INSPECT_RECORDS; i = i + 1 {
+    for j = 0; j < empty_rec.length(); j = j + 1 {
+      base[i * empty_rec.length() + j] = empty_rec[j]
+    }
+  }
+  let base_bytes = Bytes::from_array(base)
+  // 1-byte truncated trailing record header.
+  let tail1 = FixedArray::make(base_bytes.length() + 1, b'\x00')
+  for i = 0; i < base_bytes.length(); i = i + 1 {
+    tail1[i] = base_bytes[i]
+  }
+  tail1[base_bytes.length()] = b'\x17'
+  let err1 = try {
+    ignore(@record.inspect_record_stream(Bytes::from_array(tail1)[:]))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err1 is Some(@record.RecordError::Incomplete))
+  // 4-byte truncated trailing record header.
+  let tail4 = FixedArray::make(base_bytes.length() + 4, b'\x00')
+  for i = 0; i < base_bytes.length(); i = i + 1 {
+    tail4[i] = base_bytes[i]
+  }
+  tail4[base_bytes.length()] = b'\x17'
+  tail4[base_bytes.length() + 1] = b'\x01'
+  tail4[base_bytes.length() + 2] = b'\x01'
+  tail4[base_bytes.length() + 3] = b'\x00'
+  let err4 = try {
+    ignore(@record.inspect_record_stream(Bytes::from_array(tail4)[:]))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err4 is Some(@record.RecordError::Incomplete))
+  // 5-byte header advertising a 1-byte payload, but payload is missing.
+  let tail_hdr = FixedArray::make(base_bytes.length() + 5, b'\x00')
+  for i = 0; i < base_bytes.length(); i = i + 1 {
+    tail_hdr[i] = base_bytes[i]
+  }
+  tail_hdr[base_bytes.length()] = b'\x17'
+  tail_hdr[base_bytes.length() + 1] = b'\x01'
+  tail_hdr[base_bytes.length() + 2] = b'\x01'
+  tail_hdr[base_bytes.length() + 3] = b'\x00'
+  tail_hdr[base_bytes.length() + 4] = b'\x01'
+  let err_hdr = try {
+    ignore(@record.inspect_record_stream(Bytes::from_array(tail_hdr)[:]))
+    None
+  } catch {
+    e => Some(e)
+  }
+  assert_true(err_hdr is Some(@record.RecordError::Incomplete))
 }
 
 ///|

@@ -1,6 +1,6 @@
 # MoonTLCP 恒定时间（Constant-Time）审计清单
 
-> **版本**：v0.4.1 · **定位**：逐访问点秘密相关内存访问与秘密依赖分支的完整审计清单及修复对照，完整覆盖 v0.3.4 恒定时间加固与 **v0.4.0 零查表 SWAR bit-sliced SM4 S-box 升级**（彻底删除运行时 `sbox` 表，Wasm 加速 **26–42×**、Native 加速 **18–27×**，同时 release `.wasm` 缩小 **1.16 KB**）。
+> **版本**：v0.5.0 · **定位**：逐访问点秘密相关内存访问与秘密依赖分支的完整审计清单及修复对照，完整覆盖 v0.3.4 恒定时间加固、**v0.4.0 零查表 SWAR bit-sliced SM4 S-box 升级**（彻底删除运行时 `sbox` 表，Wasm 加速 **26–42×**、Native 加速 **18–27×**，同时 release `.wasm` 缩小 **1.16 KB**）与 **v0.5.0 8/16-block 并行 bit-sliced SM4 路径及 P0-1 敏感状态封装**（`Sm4Key`、`KeyBlock`、`RecordLayer`、`ClientConn`/`ServerConn` 等改为抽象 `struct`，敏感字段不再对外可读）。
 >
 > **判定标准**：密码核心的（a）内存访问集合（地址序列）与（b）控制流（分支/循环次数）必须与秘密数据（密钥、标量、中间状态、MAC 校验值）无关；下标来自公开值（轮常数、公开循环计数、固定上界）的表访问视为合规。
 
@@ -14,7 +14,7 @@
   2. 对每个访问点分类下标来源：**秘密**（密钥/标量/中间状态/校验值派生）vs **公开**（轮常数、公开循环计数、固定循环上界、显式序列化工具）；
   3. 同步枚举全部秘密依赖分支：`if`/`while`/早退 `return`/数据依赖循环次数；
   4. 修复后逐项复核，并以三端测试 + 国标官方向量证明修复未破坏正确性。
-- **复现命令**：`moon test --target wasm -d`（181 项，含零查表 bit-sliced SM4 S-box 256 值全量等价性及 `0..=257` 非对齐长度四模式对拍测试）；`moon bench --release --target wasm bench`。
+- **复现命令**：`moon test --target wasm -d`（200 项，含零查表 bit-sliced SM4 S-box 256 值全量等价性、`0..=257` 非对齐长度四模式对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍测试）；`moon bench --release --target wasm -p bench`（28 项，3 次独立运行均值 ± 标准差见 [`BENCHMARK_COMPARISON.md`](BENCHMARK_COMPARISON.md)）。
 
 ---
 
@@ -92,7 +92,7 @@ fn tau(a : UInt32) -> UInt32 {
 
 ### 3.3 实测性能加速与产物尺寸（v0.3.5 掩码扫描 → v0.4.0 零查表 Bit-Sliced）
 
-以下为 **v0.3.5（256 项掩码全扫描）与 v0.4.0（零查表 4-lane SWAR bit-sliced）** 在**同机同工具链（Windows AMD64，`moon 0.1.20261119`，`--release`）** 下的连续前后实测对照：
+以下为 **v0.3.5（256 项掩码全扫描）与 v0.4.0（零查表 4-lane SWAR bit-sliced）** 在**同机同工具链（Windows AMD64，`moon 0.1.20261119`，`--release`）** 下的历史连续前后实测对照（v0.5.0 在 RC3 `moon 0.1.20261218` 下的 3 次独立运行结果见 [`BENCHMARK_COMPARISON.md`](BENCHMARK_COMPARISON.md)）：
 
 **Wasm（`moon bench --release --target wasm`）**：
 
@@ -150,6 +150,6 @@ fn tau(a : UInt32) -> UInt32 {
 
 ## 6. 验证链（修复未破坏正确性）
 
-- `moon fmt --check`、`moon check -d`（0 警告）、`moon info` `.mbti` 契约 **零 diff**（`Sm4Key::new`/ECB/CBC/CTR/GCM、SM2 全部公开 API 签名不变）；
-- `moon test --target wasm -d` / `--target js -d` / `--target native -d`：**181/181 通过**（含 GB/T 32907 单轮与 1,000,000 次迭代向量、GB/T 38635.4 A.3、RFC 8998 A.1、GB/T 32918.2/3/4 官方向量、RFC 6979 确定性签名、零查表 bit-sliced S-box 256 值 × 4 通道等价性测试、`0..=257` 非对齐长度四模式差量对拍、RFC 5280 扩展与链校验回归、空 PRNG 种子 Fail-Closed 回归，以及 `harness/tongsuo_bridge` 单端点互操作回环测试）；
+- `moon fmt --check`、`moon check -d`（0 警告）、`moon info` 后 `.mbti` 仅包含 P0-1 封装变更（敏感字段隐藏、只读访问器与配置 `with_*` 构造器新增），无既有公开方法删除（`Sm4Key::new`/ECB/CBC/CTR/GCM、SM2 全部公开 API 签名不变）；
+- `moon test --target wasm -d` / `--target js -d` / `--target native -d`：**200/200 通过**（RC3 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`；含 GB/T 32907 单轮与 1,000,000 次迭代向量、GB/T 38635.4 A.3、RFC 8998 A.1、GB/T 32918.2/3/4 官方向量、RFC 6979 确定性签名、零查表 bit-sliced S-box 256 值 × 4 通道等价性测试、`0..=257` 非对齐长度四模式差量对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍、RFC 5280 扩展与链校验回归、空 PRNG 种子 Fail-Closed 回归，以及 `harness/tongsuo_bridge` 单端点互操作回环测试）；
 - 基准对比见 §3.3。

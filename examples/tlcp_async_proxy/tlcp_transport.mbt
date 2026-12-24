@@ -56,17 +56,17 @@ pub fn export_test_pki_pem(seed : Bytes) -> PemPkiBundle raise ProxyError {
     e => raise ConfigError("generate_test_pki failed: " + format_x509_error(e))
   }
   {
-    ca_pem: pki.ca_cert.to_pem(),
-    server_dual_pem: pki.server_sign_cert.to_pem() +
+    ca_pem: pki.ca_cert().to_pem(),
+    server_dual_pem: pki.server_sign_cert().to_pem() +
     "\n" +
-    pki.server_enc_cert.to_pem(),
-    client_dual_pem: pki.client_sign_cert.to_pem() +
+    pki.server_enc_cert().to_pem(),
+    client_dual_pem: pki.client_sign_cert().to_pem() +
     "\n" +
-    pki.client_enc_cert.to_pem(),
-    server_sign_priv: pki.server_sign_priv,
-    server_enc_priv: pki.server_enc_priv,
-    client_sign_priv: pki.client_sign_priv,
-    client_enc_priv: pki.client_enc_priv,
+    pki.client_enc_cert().to_pem(),
+    server_sign_priv: pki.server_sign_priv(),
+    server_enc_priv: pki.server_enc_priv(),
+    client_sign_priv: pki.client_sign_priv(),
+    client_enc_priv: pki.client_enc_priv(),
   }
 }
 

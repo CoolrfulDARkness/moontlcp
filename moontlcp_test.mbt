@@ -28,42 +28,42 @@ test "root facade cryptography entry points (SM3, HMAC-SM3, PRF, SM4-GCM, SM2)" 
   // SM2 Sign/Verify & Encrypt/Decrypt via test PKI keys
   let pki = @moontlcp.generate_test_pki(b"root-facade-crypto")
   let id = b"1234567812345678"
-  let sig = @moontlcp.sm2_sign_der(pki.server_sign_priv, id, msg)
+  let sig = @moontlcp.sm2_sign_der(pki.server_sign_priv(), id, msg)
   assert_true(
-    @moontlcp.sm2_verify_der(pki.server_sign_cert.public_key, id, msg, sig),
+    @moontlcp.sm2_verify_der(pki.server_sign_cert().public_key, id, msg, sig),
   )
   assert_true(
     !@moontlcp.sm2_verify_der(
-      pki.server_sign_cert.public_key,
+      pki.server_sign_cert().public_key,
       id,
       b"tampered",
       sig,
     ),
   )
   let sm2_ct = @moontlcp.sm2_encrypt_asn1(
-    pki.server_enc_cert.public_key,
+    pki.server_enc_cert().public_key,
     msg,
     b"enc-seed",
   )
-  assert_eq(@moontlcp.sm2_decrypt_asn1(pki.server_enc_priv, sm2_ct), msg)
+  assert_eq(@moontlcp.sm2_decrypt_asn1(pki.server_enc_priv(), sm2_ct), msg)
 }
 
 ///|
 test "root facade X.509 DER/PEM parsing and dual-certificate verification" {
   let pki = @moontlcp.generate_test_pki(b"root-facade-x509")
-  let parsed_ca = @moontlcp.parse_cert_der(pki.ca_cert.raw_der)
-  assert_eq(parsed_ca.subject_cn, pki.ca_cert.subject_cn)
-  let pem_bundle = pki.server_sign_cert.to_pem() +
+  let parsed_ca = @moontlcp.parse_cert_der(pki.ca_cert().raw_der)
+  assert_eq(parsed_ca.subject_cn, pki.ca_cert().subject_cn)
+  let pem_bundle = pki.server_sign_cert().to_pem() +
     "\n" +
-    pki.server_enc_cert.to_pem()
+    pki.server_enc_cert().to_pem()
   let parsed_pem = @moontlcp.parse_certs_pem(pem_bundle)
   assert_eq(parsed_pem.length(), 2)
   let verified = @moontlcp.verify_dual_certs(
     [parsed_pem[0].raw_der, parsed_pem[1].raw_der],
     [parsed_ca],
   )
-  assert_eq(verified.sign_cert.raw_der, pki.server_sign_cert.raw_der)
-  assert_eq(verified.enc_cert.raw_der, pki.server_enc_cert.raw_der)
+  assert_eq(verified.sign_cert.raw_der, pki.server_sign_cert().raw_der)
+  assert_eq(verified.enc_cert.raw_der, pki.server_enc_cert().raw_der)
 }
 
 ///|
@@ -73,24 +73,25 @@ test "root facade TLCP handshake loop, bidirectional app data, and session resum
   assert_eq(suites.length(), 4)
   let store = @moontlcp.new_session_store()
   // 1. Full handshake
-  let client1 = @moontlcp.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: suites,
-    client_certs: None,
-    resume_session: None,
-    seed: b"facade-c1",
-  })
-  let server1 = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: suites,
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"facade-s1",
-  })
+  let client1 = @moontlcp.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"facade-c1")
+    .with_cipher_suites(suites)
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server1 = @moontlcp.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"facade-s1",
+    )
+    .with_cipher_suites(suites)
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let (c1_bytes, s1_bytes) = @moontlcp.run_handshake_loop(client1, server1)
   assert_true(c1_bytes > 0 && s1_bytes > 0)
   assert_true(client1.is_established() && server1.is_established())
@@ -100,24 +101,25 @@ test "root facade TLCP handshake loop, bidirectional app data, and session resum
   // 2. Abbreviated session resumption handshake uses fewer bytes than full handshake
   let saved = client1.export_session()
   assert_true(saved is Some(_))
-  let client2 = @moontlcp.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: suites,
-    client_certs: None,
-    resume_session: saved,
-    seed: b"facade-c2",
-  })
-  let server2 = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: suites,
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"facade-s2",
-  })
+  let client2 = @moontlcp.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"facade-c2")
+    .with_cipher_suites(suites)
+    .with_client_certs(None)
+    .with_resume_session(saved),
+  )
+  let server2 = @moontlcp.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"facade-s2",
+    )
+    .with_cipher_suites(suites)
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let (c2_bytes, s2_bytes) = @moontlcp.run_handshake_loop(client2, server2)
   assert_true(client2.is_resumed() && server2.is_resumed())
   assert_true(c2_bytes + s2_bytes < c1_bytes + s1_bytes)
@@ -127,24 +129,25 @@ test "root facade TLCP handshake loop, bidirectional app data, and session resum
 test "root facade stateless wire inspection on live TLCP 1.1 ECC and mTLCP ECDHE flights" {
   let pki = @moontlcp.generate_test_pki(b"root-facade-wire-inspect")
   // 1. Live ECC_SM4_GCM_SM3 handshake flight-by-flight wire dissection
-  let client = @moontlcp.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"inspect-ecc-c",
-  })
-  let server = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"inspect-ecc-s",
-  })
+  let client = @moontlcp.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"inspect-ecc-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @moontlcp.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"inspect-ecc-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   // Flight 1: ClientHello
   let flight1 = client.start_handshake()
   let f1_recs : Array[@moontlcp.RecordView] = @moontlcp.inspect_record_stream(
@@ -211,31 +214,34 @@ test "root facade stateless wire inspection on live TLCP 1.1 ECC and mTLCP ECDHE
     "ClientKeyExchange",
   )
   // 2. Live mTLCP ECDHE_SM4_CBC_SM3 flight inspection (CertificateRequest + Client Certificate + CertificateVerify)
-  let m_client = @moontlcp.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EcdheSm4CbcSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let m_client = @moontlcp.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"inspect-mtcp-c")
+    .with_cipher_suites([@handshake.EcdheSm4CbcSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"inspect-mtcp-c",
-  })
-  let m_server = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EcdheSm4CbcSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"inspect-mtcp-s",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let m_server = @moontlcp.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"inspect-mtcp-s",
+    )
+    .with_cipher_suites([@handshake.EcdheSm4CbcSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let mf1 = m_client.start_handshake()
   ignore(m_server.feed(mf1[:]))
   let mf2 = m_server.take_outbound()
@@ -282,17 +288,19 @@ test "root facade stateless wire inspection on live TLCP 1.1 ECC and mTLCP ECDHE
   assert_eq(probe_view.is_tlcp_1_1, false)
   assert_eq(probe_view.version_major, b'\x03')
   assert_eq(probe_view.version_minor, b'\x03')
-  let guard_server = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: @moontlcp.default_cipher_suites(),
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"inspect-alert-s",
-  })
+  let guard_server = @moontlcp.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"inspect-alert-s",
+    )
+    .with_cipher_suites(@moontlcp.default_cipher_suites())
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let downgrade_rejected = try {
     ignore(guard_server.feed(downgrade_probe[:]))
     false

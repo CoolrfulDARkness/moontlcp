@@ -430,17 +430,13 @@ async fn handle_proxy_client(
       @utf8.encode("-conn-" + conn_id.to_string()),
     ]),
   )
-  let server_cfg : @state.ServerConfig = {
-    sign_cert: verified.sign_cert,
-    sign_priv: config.server_sign_priv,
-    enc_cert: verified.enc_cert,
-    enc_priv: config.server_enc_priv,
-    cipher_suites: config.cipher_suites,
-    require_client_cert: config.require_client_cert,
-    client_trust_anchors: verified.trust_anchors,
-    session_store: config.session_store,
-    seed: conn_seed,
-  }
+  let server_cfg : @state.ServerConfig = @state.ServerConfig::new(
+    verified.sign_cert,
+    config.server_sign_priv,
+    verified.enc_cert,
+    config.server_enc_priv,
+    conn_seed,
+  ).with_cipher_suites(config.cipher_suites).with_require_client_cert(config.require_client_cert).with_client_trust_anchors(verified.trust_anchors).with_session_store(config.session_store)
   let tlcp = AsyncTlcpServerStream::accept(client_sock, server_cfg) catch {
     _ => {
       stats.rejected_conns += 1

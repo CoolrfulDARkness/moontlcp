@@ -83,7 +83,12 @@ function buildMessages(count, prefix, single) {
 
 function buildExpectations(count, prefix, single) {
   if (count === 1) {
-    return single ? [single] : [];
+    if (!single) {
+      throw new Error(
+        'missing expected message: pass --expect (or --expect-count/--expect-prefix)',
+      );
+    }
+    return [single];
   }
   const out = [];
   for (let i = 0; i < count; i++) {
@@ -93,7 +98,19 @@ function buildExpectations(count, prefix, single) {
 }
 
 function allPresent(text, tokens) {
-  return tokens.every((t) => text.includes(t));
+  if (!tokens || tokens.length === 0) {
+    throw new Error('expected message token list must not be empty');
+  }
+  const lines = text.split(/\r?\n/);
+  return tokens.every((t) => {
+    const needle = t.replace(/\r?\n$/, '');
+    if (needle.length === 0) return false;
+    if (needle.includes('\n')) {
+      const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|\\n)${escaped}(?:\\n|$)`).test(text);
+    }
+    return lines.includes(needle);
+  });
 }
 
 function createClientHandle(args, caDerHex, suite, seedHex) {
@@ -221,6 +238,14 @@ async function runClientConnection(args, index) {
         );
         if (fed.suite) negotiatedSuite = fed.suite;
         if (fed.peer_cn) peerCn = fed.peer_cn;
+        if (fed.failed) {
+          finish(
+            new Error(
+              `client handshake failed (suite=${negotiatedSuite}, received=${JSON.stringify(receivedText)})`,
+            ),
+          );
+          return;
+        }
         flushOut(handle, socket);
 
         if (fed.established && !sentApp) {
@@ -376,18 +401,21 @@ async function runServer(args) {
           );
           if (fed.suite) negotiatedSuite = fed.suite;
           if (fed.peer_cn) peerCn = fed.peer_cn;
+          if (fed.failed) {
+            complete(
+              new Error(
+                `server handshake failed (suite=${negotiatedSuite}, received=${JSON.stringify(receivedText)})`,
+              ),
+            );
+            return;
+          }
           flushOut(handle, socket);
 
           if (fed.app_hex && fed.app_hex.length > 0) {
             receivedText += Buffer.from(fed.app_hex, 'hex').toString('utf8');
           }
 
-          if (
-            expectPeerCn &&
-            fed.established &&
-            peerCn &&
-            peerCn !== expectPeerCn
-          ) {
+          if (expectPeerCn && fed.established && peerCn !== expectPeerCn) {
             complete(
               new Error(
                 `unexpected client certificate CN: got ${peerCn}, expected ${expectPeerCn}`,
@@ -500,6 +528,10 @@ function runLoopbackConnection({ pki, suite, mtls, messages, replies, index }) {
   return new Promise((resolve, reject) => {
     let sRecv = '';
     let cRecv = '';
+    let cPeerCn = '';
+    let sPeerCn = '';
+    let cSuite = '';
+    let sSuite = '';
     let cSent = false;
     let sSent = false;
     let settled = false;
@@ -515,10 +547,14 @@ function runLoopbackConnection({ pki, suite, mtls, messages, replies, index }) {
       else {
         resolve({
           suite,
+          client_suite: cSuite,
+          server_suite: sSuite,
           mtls,
           messages: messages.length,
           client_got: cRecv.trim(),
           server_got: sRecv.trim(),
+          client_peer_cn: cPeerCn,
+          server_peer_cn: sPeerCn,
         });
       }
     };
@@ -535,6 +571,12 @@ function runLoopbackConnection({ pki, suite, mtls, messages, replies, index }) {
             bridge.bridge_feed_in(serverH, chunk.toString('hex')),
             'loopback s feed',
           );
+          if (fed.suite) sSuite = fed.suite;
+          if (fed.peer_cn) sPeerCn = fed.peer_cn;
+          if (fed.failed) {
+            finish(new Error(`loopback server handshake failed for ${suite}`));
+            return;
+          }
           flushOut(serverH, sSock);
           if (fed.app_hex) {
             sRecv += Buffer.from(fed.app_hex, 'hex').toString('utf8');
@@ -570,6 +612,12 @@ function runLoopbackConnection({ pki, suite, mtls, messages, replies, index }) {
             bridge.bridge_feed_in(clientH, chunk.toString('hex')),
             'loopback c feed',
           );
+          if (fed.suite) cSuite = fed.suite;
+          if (fed.peer_cn) cPeerCn = fed.peer_cn;
+          if (fed.failed) {
+            finish(new Error(`loopback client handshake failed for ${suite}`));
+            return;
+          }
           flushOut(clientH, cSock);
           if (fed.established && !cSent) {
             cSent = true;
@@ -601,6 +649,152 @@ function runLoopbackConnection({ pki, suite, mtls, messages, replies, index }) {
   });
 }
 
+const SUITE_NAMES = {
+  'ECC-SM2-SM4-GCM-SM3': 'ECC_SM4_GCM_SM3',
+  'ECC-SM2-SM4-CBC-SM3': 'ECC_SM4_CBC_SM3',
+  'ECDHE-SM2-SM4-GCM-SM3': 'ECDHE_SM4_GCM_SM3',
+  'ECDHE-SM2-SM4-CBC-SM3': 'ECDHE_SM4_CBC_SM3',
+};
+
+function checkLoopbackResult(r, suite, mtls) {
+  const expectedSuite = SUITE_NAMES[suite] || suite;
+  if (r.client_suite !== expectedSuite || r.server_suite !== expectedSuite) {
+    throw new Error(
+      `loopback suite mismatch for ${suite}: client=${r.client_suite}, server=${r.server_suite}`,
+    );
+  }
+  if (r.client_peer_cn !== 'server.moontlcp.local') {
+    throw new Error(
+      `loopback client peer_cn mismatch: got ${JSON.stringify(r.client_peer_cn)}`,
+    );
+  }
+  const expectedServerPeer = mtls ? 'client.moontlcp.local' : '';
+  if (r.server_peer_cn !== expectedServerPeer) {
+    throw new Error(
+      `loopback server peer_cn mismatch for ${suite} (mtls=${mtls}): got ${JSON.stringify(r.server_peer_cn)}`,
+    );
+  }
+}
+
+function isExpectedMtlsRejection(err) {
+  const msg = String(err && err.message ? err.message : err);
+  return /client dual certificates|HandshakeFailure|CertificateRequired|ProtocolError/i.test(
+    msg,
+  );
+}
+
+async function runNegativeMtlsTest(pki) {
+  const suite = 'ECDHE-SM2-SM4-GCM-SM3';
+  const serverH = mustOk(
+    bridge.bridge_new_server_mtls(
+      pki.sign_der_hex,
+      pki.sign_priv_hex,
+      pki.enc_der_hex,
+      pki.enc_priv_hex,
+      suite,
+      uniqueSeed('1111222233334444', 99),
+      pki.ca_der_hex,
+    ),
+    'negative mtls server',
+  ).handle;
+  const clientH = mustOk(
+    bridge.bridge_new_client(
+      pki.ca_der_hex,
+      suite,
+      uniqueSeed('5555666677778888', 99),
+    ),
+    'negative mtls client',
+  ).handle;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let srv;
+    let cSock;
+    let sSockRef;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (cSock) cSock.destroy();
+      } catch (_) {}
+      try {
+        if (sSockRef) sSockRef.destroy();
+      } catch (_) {}
+      try {
+        if (srv) srv.close();
+      } catch (_) {}
+      if (err) reject(err);
+      else resolve({ negative_mtls_rejected: true });
+    };
+    const timer = setTimeout(
+      () => finish(new Error('negative mTLS test timed out')),
+      30000,
+    );
+    srv = net.createServer((sSock) => {
+      sSockRef = sSock;
+      sSock.on('data', (chunk) => {
+        try {
+          const fed = mustOk(
+            bridge.bridge_feed_in(serverH, chunk.toString('hex')),
+            'negative mtls server feed',
+          );
+          if (fed.failed) {
+            finish(null);
+            return;
+          }
+          flushOut(serverH, sSock);
+        } catch (e) {
+          if (isExpectedMtlsRejection(e)) {
+            finish(null);
+            return;
+          }
+          finish(e);
+        }
+      });
+      sSock.on('error', () => {});
+    });
+    srv.on('error', (e) => finish(e));
+    srv.listen(0, '127.0.0.1', () => {
+      cSock = net.createConnection(
+        { host: '127.0.0.1', port: srv.address().port },
+        () => {
+          try {
+            flushOut(clientH, cSock);
+          } catch (e) {
+            finish(e);
+          }
+        },
+      );
+      cSock.on('data', (chunk) => {
+        try {
+          const fed = mustOk(
+            bridge.bridge_feed_in(clientH, chunk.toString('hex')),
+            'negative mtls client feed',
+          );
+          if (fed.failed) {
+            finish(null);
+            return;
+          }
+          flushOut(clientH, cSock);
+        } catch (e) {
+          if (isExpectedMtlsRejection(e)) {
+            finish(null);
+            return;
+          }
+          finish(e);
+        }
+      });
+      cSock.on('error', () => {});
+      cSock.on('close', () => {
+        if (!settled) {
+          finish(new Error('negative mTLS connection closed without failure'));
+        }
+      });
+    });
+  });
+}
+
 async function runSelfTest() {
   const pki = mustOk(
     bridge.bridge_gen_test_pki('20260400deadbeef'),
@@ -618,16 +812,16 @@ async function runSelfTest() {
     const mtls = suite.startsWith('ECDHE');
     const messages = [`SELF-TEST-PING-${suite}\n`];
     const replies = [`SELF-TEST-PONG-${suite}\n`];
-    results.push(
-      await runLoopbackConnection({
-        pki,
-        suite,
-        mtls,
-        messages,
-        replies,
-        index: results.length,
-      }),
-    );
+    const r = await runLoopbackConnection({
+      pki,
+      suite,
+      mtls,
+      messages,
+      replies,
+      index: results.length,
+    });
+    checkLoopbackResult(r, suite, mtls);
+    results.push(r);
   }
 
   // 2. Long connection: 8 application records over one ECDHE mTLS session.
@@ -635,16 +829,16 @@ async function runSelfTest() {
     const suite = 'ECDHE-SM2-SM4-GCM-SM3';
     const messages = buildMessages(8, `LONG-PING-${suite}`, null);
     const replies = buildMessages(8, `LONG-PONG-${suite}`, null);
-    results.push(
-      await runLoopbackConnection({
-        pki,
-        suite,
-        mtls: true,
-        messages,
-        replies,
-        index: results.length,
-      }),
-    );
+    const r = await runLoopbackConnection({
+      pki,
+      suite,
+      mtls: true,
+      messages,
+      replies,
+      index: results.length,
+    });
+    checkLoopbackResult(r, suite, true);
+    results.push(r);
   }
 
   // 3. Multi-connection stress: 4 concurrent ECDHE mTLS sessions.
@@ -662,8 +856,12 @@ async function runSelfTest() {
         }),
       ),
     );
+    for (const r of conns) checkLoopbackResult(r, suite, true);
     results.push(...conns);
   }
+
+  // 4. Negative mTLS: client without dual certs must be rejected by mTLS server.
+  results.push(await runNegativeMtlsTest(pki));
 
   return results;
 }

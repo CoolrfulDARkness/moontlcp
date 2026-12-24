@@ -2,7 +2,6 @@
 package "CoolrfulDARkness/moontlcp/handshake"
 
 import {
-  "CoolrfulDARkness/moontlcp/crypto/sm3",
   "moonbitlang/core/debug",
 }
 
@@ -186,15 +185,14 @@ pub(all) struct HandshakeSummary {
   session_id_len : Int32
 }
 
-#derive(Eq, @debug.Debug)
-pub(all) struct KeyBlock {
-  client_mac_key : Bytes
-  server_mac_key : Bytes
-  client_write_key : Bytes
-  server_write_key : Bytes
-  client_write_iv : Bytes
-  server_write_iv : Bytes
-}
+#derive(Eq)
+type KeyBlock
+pub fn KeyBlock::client_mac_key(Self) -> Bytes
+pub fn KeyBlock::client_write_iv(Self) -> Bytes
+pub fn KeyBlock::client_write_key(Self) -> Bytes
+pub fn KeyBlock::server_mac_key(Self) -> Bytes
+pub fn KeyBlock::server_write_iv(Self) -> Bytes
+pub fn KeyBlock::server_write_key(Self) -> Bytes
 
 #derive(Eq, @debug.Debug)
 pub(all) struct ServerHello {
@@ -212,10 +210,7 @@ pub(all) enum ServerKeyExchange {
   Ecdhe(Bytes, Bytes)
 }
 
-pub struct Transcript {
-  hasher : @sm3.Sm3
-  raw : Array[Byte]
-}
+type Transcript
 pub fn Transcript::hash(Self) -> Bytes
 pub fn Transcript::new() -> Self
 pub fn Transcript::raw_bytes(Self) -> Bytes
