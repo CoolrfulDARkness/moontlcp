@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/sm9/ec"
 
 import {
@@ -12,9 +12,7 @@ import {
 
 // Types and methods
 #derive(@debug.Debug)
-pub struct G1Affine {
-  // private fields
-}
+type G1Affine
 pub fn G1Affine::ct_eq(Self, Self) -> Bool
 pub fn G1Affine::ct_select(Self, Self, UInt64) -> Self
 pub fn G1Affine::from_bytes_compressed_strict(BytesView) -> Self?
@@ -37,9 +35,7 @@ pub fn G1Affine::y(Self) -> @field.Fp
 pub impl Eq for G1Affine
 
 #derive(@debug.Debug)
-pub struct G1Jac {
-  // private fields
-}
+type G1Jac
 pub fn G1Jac::add(Self, Self) -> Self
 pub fn G1Jac::add_mixed(Self, G1Affine) -> Self
 pub fn G1Jac::ct_eq(Self, Self) -> Bool
@@ -59,9 +55,7 @@ pub fn G1Jac::z(Self) -> @field.Fp
 pub impl Eq for G1Jac
 
 #derive(@debug.Debug)
-pub struct G2Affine {
-  // private fields
-}
+type G2Affine
 pub fn G2Affine::ct_eq(Self, Self) -> Bool
 pub fn G2Affine::ct_select(Self, Self, UInt64) -> Self
 pub fn G2Affine::from_bytes_raw_strict(BytesView) -> Self?
@@ -83,9 +77,7 @@ pub fn G2Affine::y(Self) -> @field.Fp2
 pub impl Eq for G2Affine
 
 #derive(@debug.Debug)
-pub struct G2Jac {
-  // private fields
-}
+type G2Jac
 pub fn G2Jac::add(Self, Self) -> Self
 pub fn G2Jac::add_mixed(Self, G2Affine) -> Self
 pub fn G2Jac::ct_eq(Self, Self) -> Bool

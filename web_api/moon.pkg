@@ -17,19 +17,5 @@ import {
 }
 
 options(
-  link: {
-    "js": {
-      "exports": [
-        "run_tlcp_handshake",
-        "run_tlcp_session_resume",
-        "run_sm9_demo",
-        "tlcp_tcp_init_pair",
-        "tlcp_tcp_poll_out",
-        "tlcp_tcp_feed_in",
-        "tlcp_tcp_send_app",
-        "tlcp_tcp_close",
-      ],
-      "format": "esm",
-    },
-  },
+  link: { "js": { "format": "esm" } },
 )

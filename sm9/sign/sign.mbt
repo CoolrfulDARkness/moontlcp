@@ -2,9 +2,9 @@
 /// SM9 digital signature `(h, S)` (GB/T 38635.2-2020).
 /// Private fields enforce the invariants `h in [1, N - 1]` and `S in G1 \ {O}`.
 #derive(Debug)
-pub struct Signature {
-  priv h : @field.Fn
-  priv s : @ec.G1Affine
+struct Signature {
+  h : @field.Fn
+  s : @ec.G1Affine
 }
 
 ///|

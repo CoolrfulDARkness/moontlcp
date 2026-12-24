@@ -19,20 +19,20 @@ fn ct_select_u64(a : UInt64, b : UInt64, choice : UInt64) -> UInt64 {
 /// Affine point on BN256 base curve `E(Fp): y^2 = x^3 + 5` (`G1`, cofactor `h1 = 1`).
 /// Private fields protect the curve invariant; infinity is canonically `(0, 0, true)`.
 #derive(Debug)
-pub struct G1Affine {
-  priv x : @field.Fp
-  priv y : @field.Fp
-  priv infinity : Bool
+struct G1Affine {
+  x : @field.Fp
+  y : @field.Fp
+  infinity : Bool
 }
 
 ///|
 /// Jacobian projective point `(X, Y, Z)` on `E(Fp): y^2 = x^3 + 5` representing `(X/Z^2, Y/Z^3)`.
 /// The point at infinity is represented by `Z == 0`.
 #derive(Debug)
-pub struct G1Jac {
-  priv x : @field.Fp
-  priv y : @field.Fp
-  priv z : @field.Fp
+struct G1Jac {
+  x : @field.Fp
+  y : @field.Fp
+  z : @field.Fp
 }
 
 ///|

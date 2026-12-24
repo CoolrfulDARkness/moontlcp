@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/x509/der"
 
 import {
@@ -76,9 +76,7 @@ pub suberror DerError {
 }
 
 // Types and methods
-pub struct DerReader {
-  // private fields
-}
+type DerReader
 pub fn DerReader::expect_end(Self) -> Unit raise DerError
 pub fn DerReader::expect_tag(Self, Byte) -> BytesView raise DerError
 pub fn DerReader::is_empty(Self) -> Bool
@@ -97,9 +95,7 @@ pub fn DerReader::read_tlv_with_raw(Self) -> (Byte, BytesView, BytesView) raise 
 pub fn DerReader::read_uint_bytes(Self) -> BytesView raise DerError
 pub fn DerReader::remaining(Self) -> Int32
 
-pub struct DerWriter {
-  // private fields
-}
+type DerWriter
 pub fn DerWriter::new() -> Self
 pub fn DerWriter::to_bytes(Self) -> Bytes
 pub fn DerWriter::write_bit_string(Self, BytesView, unused_bits? : Int32) -> Unit raise DerError

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/crypto/sm2"
 
 import {
@@ -62,18 +62,14 @@ pub struct KeyExchangeResult {
   s2 : Bytes
 }
 
-pub struct PrivateKey {
-  // private fields
-}
+type PrivateKey
 pub fn PrivateKey::from_bytes(Bytes) -> Self raise Sm2Error
 pub fn PrivateKey::public_key(Self) -> PublicKey
 pub fn PrivateKey::to_bytes(Self) -> Bytes
 pub impl Eq for PrivateKey
 
 #derive(@debug.Debug)
-pub struct PublicKey {
-  // private fields
-}
+type PublicKey
 pub fn PublicKey::from_bytes(Bytes) -> Self raise Sm2Error
 pub fn PublicKey::is_valid(Self) -> Bool
 pub fn PublicKey::to_compressed_bytes(Self) -> Bytes

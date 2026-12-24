@@ -3,20 +3,20 @@
 /// Private fields protect the curve and prime-order subgroup `G2` invariants;
 /// infinity is canonically `(0, 0, true)`.
 #derive(Debug)
-pub struct G2Affine {
-  priv x : @field.Fp2
-  priv y : @field.Fp2
-  priv infinity : Bool
+struct G2Affine {
+  x : @field.Fp2
+  y : @field.Fp2
+  infinity : Bool
 }
 
 ///|
 /// Jacobian projective point `(X, Y, Z)` on `E'(Fp2): y^2 = x^3 + 5u` representing `(X/Z^2, Y/Z^3)`.
 /// The point at infinity is represented by `Z == 0`.
 #derive(Debug)
-pub struct G2Jac {
-  priv x : @field.Fp2
-  priv y : @field.Fp2
-  priv z : @field.Fp2
+struct G2Jac {
+  x : @field.Fp2
+  y : @field.Fp2
+  z : @field.Fp2
 }
 
 ///|

@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/sm9/field"
 
 import {
@@ -50,9 +50,7 @@ pub fn twist_frob_y2() -> Fp
 
 // Types and methods
 #derive(Eq, @debug.Debug)
-pub struct Fn {
-  // private fields
-}
+type Fn
 pub fn Fn::add(Self, Self) -> Self
 pub fn Fn::ct_eq(Self, Self) -> Bool
 pub fn Fn::ct_select(Self, Self, UInt64) -> Self
@@ -74,9 +72,7 @@ pub fn Fn::to_u256(Self) -> U256
 pub fn Fn::zero() -> Self
 
 #derive(Eq, @debug.Debug)
-pub struct Fp {
-  // private fields
-}
+type Fp
 pub fn Fp::add(Self, Self) -> Self
 pub fn Fp::b_const() -> Self
 pub fn Fp::ct_eq(Self, Self) -> Bool

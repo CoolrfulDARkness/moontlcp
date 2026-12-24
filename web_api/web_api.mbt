@@ -531,6 +531,7 @@ fn build_tlcp_json(
 /// - `tamper_mode`: `"none"`, `"tamper_ciphertext"`, `"swap_dual_certs"`,
 ///   or `"tamper_finished"`.
 /// - `app_message`: UTF-8 application payload encrypted over the TLCP channel.
+#export_name("run_tlcp_handshake")
 pub fn run_tlcp_handshake(
   suite_name : String,
   mutual_auth : Bool,
@@ -899,6 +900,7 @@ pub fn run_tlcp_handshake(
 /// Runs a real full TLCP 1.1 handshake followed by a Session ID abbreviated
 /// resumption handshake on the same server `SessionStore`, returning JSON with
 /// exact wire bytes, bandwidth savings percentage, and session ID.
+#export_name("run_tlcp_session_resume")
 pub fn run_tlcp_session_resume(suite_name : String) -> String {
   fn err_json(msg : String) -> String {
     let buf = StringBuilder()
@@ -1060,6 +1062,7 @@ fn tamper_sm9_signature(sig : @sm9_sign.Signature) -> @sm9_sign.Signature {
 /// - SM9 Part 2 digital signature & verification (with optional 1-bit tamper);
 /// - SM9 Part 4 PKE encrypt & decrypt (`"kdf_xor"` or `"sm4_ecb"`);
 /// - SM9 Part 3 Key Exchange with mutual key confirmation (`S_B==S_1`, `S_A==S_2`).
+#export_name("run_sm9_demo")
 pub fn run_sm9_demo(
   signer_id : String,
   recipient_id : String,
@@ -1375,6 +1378,7 @@ fn flush_peer_outbound(slot : TcpSlot) -> Unit {
 ///|
 /// Creates a real TLCP 1.1 client + server pair with fresh SM2 CA & dual certs,
 /// initiates the client handshake, and returns `"OK:<client_id>|<server_id>"`.
+#export_name("tlcp_tcp_init_pair")
 pub fn tlcp_tcp_init_pair(suite_name : String, mutual_auth : Bool) -> String {
   let suite = match parse_cipher_suite(suite_name) {
     Some(s) => s
@@ -1429,6 +1433,7 @@ pub fn tlcp_tcp_init_pair(suite_name : String, mutual_auth : Bool) -> String {
 ///|
 /// Drains pending outbound GM/T 0024 wire bytes queued for TCP transmission.
 /// Returns `"OK:<hex>"` (or `"OK:"` if empty) or `"ERR:<msg>"`.
+#export_name("tlcp_tcp_poll_out")
 pub fn tlcp_tcp_poll_out(handle : Int32) -> String {
   match get_tcp_slot(handle) {
     None => "ERR:invalid handle " + handle.to_string()
@@ -1443,6 +1448,7 @@ pub fn tlcp_tcp_poll_out(handle : Int32) -> String {
 ///|
 /// Feeds hex-encoded raw TCP wire bytes into the TLCP 1.1 client/server state
 /// machine. Returns `"OK:<state>|<decrypted_app_hex>"` or `"ERR:<msg>"`.
+#export_name("tlcp_tcp_feed_in")
 pub fn tlcp_tcp_feed_in(handle : Int32, hex_bytes : String) -> String {
   let slot = match get_tcp_slot(handle) {
     None => return "ERR:invalid handle " + handle.to_string()
@@ -1476,6 +1482,7 @@ pub fn tlcp_tcp_feed_in(handle : Int32, hex_bytes : String) -> String {
 ///|
 /// Encrypts a UTF-8 plaintext string as TLCP 1.1 ApplicationData record(s) and
 /// queues the wire bytes on `handle` for `tlcp_tcp_poll_out`.
+#export_name("tlcp_tcp_send_app")
 pub fn tlcp_tcp_send_app(handle : Int32, plaintext : String) -> String {
   let slot = match get_tcp_slot(handle) {
     None => return "ERR:invalid handle " + handle.to_string()
@@ -1498,6 +1505,7 @@ pub fn tlcp_tcp_send_app(handle : Int32, plaintext : String) -> String {
 
 ///|
 /// Releases a managed TCP bridge handle.
+#export_name("tlcp_tcp_close")
 pub fn tlcp_tcp_close(handle : Int32) -> String {
   if handle <= 0 || handle > tcp_slots.length() {
     return "ERR:invalid handle " + handle.to_string()

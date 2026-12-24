@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/sm9/kgc"
 
 import {
@@ -30,9 +30,7 @@ pub fn pair(@ec.G2Affine, @ec.G1Affine) -> @field.Fp12
 // Errors
 
 // Types and methods
-pub struct EncMasterPrivateKey {
-  // private fields
-}
+type EncMasterPrivateKey
 pub fn EncMasterPrivateKey::ct_eq(Self, Self) -> Bool
 pub fn EncMasterPrivateKey::from_bytes_strict(BytesView) -> Self?
 pub fn EncMasterPrivateKey::from_fn(@field.Fn) -> Self?
@@ -42,9 +40,7 @@ pub fn EncMasterPrivateKey::scalar(Self) -> @field.Fn
 pub fn EncMasterPrivateKey::to_bytes(Self) -> Bytes
 pub impl Eq for EncMasterPrivateKey
 
-pub struct EncMasterPublicKey {
-  // private fields
-}
+type EncMasterPublicKey
 pub fn EncMasterPublicKey::ct_eq(Self, Self) -> Bool
 pub fn EncMasterPublicKey::from_bytes_raw_strict(BytesView) -> Self?
 pub fn EncMasterPublicKey::from_bytes_uncompressed_strict(BytesView) -> Self?
@@ -55,9 +51,7 @@ pub fn EncMasterPublicKey::to_bytes_uncompressed(Self) -> Bytes
 pub fn EncMasterPublicKey::to_g1(Self) -> @ec.G1Affine
 pub impl Eq for EncMasterPublicKey
 
-pub struct EncUserPrivateKey {
-  // private fields
-}
+type EncUserPrivateKey
 pub fn EncUserPrivateKey::ct_eq(Self, Self) -> Bool
 pub fn EncUserPrivateKey::from_bytes_raw_strict(BytesView) -> Self?
 pub fn EncUserPrivateKey::from_bytes_uncompressed_strict(BytesView) -> Self?
@@ -67,9 +61,7 @@ pub fn EncUserPrivateKey::to_bytes_uncompressed(Self) -> Bytes
 pub fn EncUserPrivateKey::to_g2(Self) -> @ec.G2Affine
 pub impl Eq for EncUserPrivateKey
 
-pub struct SignMasterPrivateKey {
-  // private fields
-}
+type SignMasterPrivateKey
 pub fn SignMasterPrivateKey::ct_eq(Self, Self) -> Bool
 pub fn SignMasterPrivateKey::from_bytes_strict(BytesView) -> Self?
 pub fn SignMasterPrivateKey::from_fn(@field.Fn) -> Self?
@@ -79,9 +71,7 @@ pub fn SignMasterPrivateKey::scalar(Self) -> @field.Fn
 pub fn SignMasterPrivateKey::to_bytes(Self) -> Bytes
 pub impl Eq for SignMasterPrivateKey
 
-pub struct SignMasterPublicKey {
-  // private fields
-}
+type SignMasterPublicKey
 pub fn SignMasterPublicKey::ct_eq(Self, Self) -> Bool
 pub fn SignMasterPublicKey::from_bytes_raw_strict(BytesView) -> Self?
 pub fn SignMasterPublicKey::from_bytes_uncompressed_strict(BytesView) -> Self?
@@ -92,9 +82,7 @@ pub fn SignMasterPublicKey::to_bytes_uncompressed(Self) -> Bytes
 pub fn SignMasterPublicKey::to_g2(Self) -> @ec.G2Affine
 pub impl Eq for SignMasterPublicKey
 
-pub struct SignUserPrivateKey {
-  // private fields
-}
+type SignUserPrivateKey
 pub fn SignUserPrivateKey::ct_eq(Self, Self) -> Bool
 pub fn SignUserPrivateKey::from_bytes_raw_strict(BytesView) -> Self?
 pub fn SignUserPrivateKey::from_bytes_uncompressed_strict(BytesView) -> Self?

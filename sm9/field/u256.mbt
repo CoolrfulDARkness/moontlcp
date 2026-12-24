@@ -252,11 +252,11 @@ pub fn U256::bit_at(self : U256, i : Int32) -> UInt32 {
 ///|
 /// Scalar field element modulo BN256 group order `N`, stored in 4x64-bit Montgomery form.
 #derive(Eq, Debug)
-pub struct Fn {
-  priv d0 : UInt64
-  priv d1 : UInt64
-  priv d2 : UInt64
-  priv d3 : UInt64
+struct Fn {
+  d0 : UInt64
+  d1 : UInt64
+  d2 : UInt64
+  d3 : UInt64
 }
 
 ///|

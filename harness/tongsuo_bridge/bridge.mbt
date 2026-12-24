@@ -225,6 +225,7 @@ fn concat_chunks(parts : Array[Bytes]) -> Bytes {
 ///|
 /// Generates a fresh pure-MoonBit SM2 Root CA + dual server certificates for
 /// local loopback self-testing of the bridge when Tongsuo is not installed.
+#export_name("bridge_gen_test_pki")
 pub fn bridge_gen_test_pki(seed_hex : String) -> String {
   let seed = match from_hex(seed_hex) {
     Some(b) => b
@@ -249,6 +250,7 @@ pub fn bridge_gen_test_pki(seed_hex : String) -> String {
 ///|
 /// Creates a single TLCP 1.1 client handle trusting `ca_der_hex`, starts the
 /// handshake immediately, and queues the `ClientHello` wire bytes for polling.
+#export_name("bridge_new_client")
 pub fn bridge_new_client(
   ca_der_hex : String,
   suite_name : String,
@@ -293,6 +295,7 @@ pub fn bridge_new_client(
 ///|
 /// Creates a single TLCP 1.1 server handle configured with external SM2 dual
 /// certificates (`sign_der_hex`, `enc_der_hex`) and raw 32-byte private keys.
+#export_name("bridge_new_server")
 pub fn bridge_new_server(
   sign_der_hex : String,
   sign_priv_hex : String,
@@ -359,6 +362,7 @@ pub fn bridge_new_server(
 
 ///|
 /// Drains pending outbound TLCP wire bytes for `handle`.
+#export_name("bridge_poll_out")
 pub fn bridge_poll_out(handle : Int32) -> String {
   if handle < 0 || handle >= peer_registry.length() {
     return json_err("invalid handle")
@@ -387,6 +391,7 @@ pub fn bridge_poll_out(handle : Int32) -> String {
 ///|
 /// Feeds inbound TCP wire bytes (hex-encoded) into `handle` and returns decoded
 /// events (handshake completion, decrypted application payload, peer close).
+#export_name("bridge_feed_in")
 pub fn bridge_feed_in(handle : Int32, wire_hex : String) -> String {
   if handle < 0 || handle >= peer_registry.length() {
     return json_err("invalid handle")
@@ -467,6 +472,7 @@ pub fn bridge_feed_in(handle : Int32, wire_hex : String) -> String {
 ///|
 /// Encrypts UTF-8 application text over the established TLCP session and queues
 /// the resulting TLCP record bytes for `bridge_poll_out`.
+#export_name("bridge_send_app")
 pub fn bridge_send_app(handle : Int32, text : String) -> String {
   if handle < 0 || handle >= peer_registry.length() {
     return json_err("invalid handle")
@@ -493,6 +499,7 @@ pub fn bridge_send_app(handle : Int32, text : String) -> String {
 
 ///|
 /// Sends a TLCP `close_notify` alert and queues the wire bytes for polling.
+#export_name("bridge_close")
 pub fn bridge_close(handle : Int32) -> String {
   if handle < 0 || handle >= peer_registry.length() {
     return json_err("invalid handle")

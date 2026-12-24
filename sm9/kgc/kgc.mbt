@@ -76,8 +76,8 @@ pub fn pair(q : @ec.G2Affine, p : @ec.G1Affine) -> @field.Fp12 {
 
 ///|
 /// KGC signing master private key `ks in [1, N - 1]` (GB/T 38635.2).
-pub struct SignMasterPrivateKey {
-  priv ks : @field.Fn
+struct SignMasterPrivateKey {
+  ks : @field.Fn
 }
 
 ///|
@@ -148,8 +148,8 @@ pub impl Eq for SignMasterPrivateKey with fn equal(self, other) {
 
 ///|
 /// KGC signing master public key `P_pub-s in G2` (GB/T 38635.2).
-pub struct SignMasterPublicKey {
-  priv p_pub_s : @ec.G2Affine
+struct SignMasterPublicKey {
+  p_pub_s : @ec.G2Affine
 }
 
 ///|
@@ -228,8 +228,8 @@ pub impl Eq for SignMasterPublicKey with fn equal(self, other) {
 
 ///|
 /// User signing private key `ds in G1` (GB/T 38635.2).
-pub struct SignUserPrivateKey {
-  priv ds : @ec.G1Affine
+struct SignUserPrivateKey {
+  ds : @ec.G1Affine
 }
 
 ///|
@@ -300,8 +300,8 @@ pub impl Eq for SignUserPrivateKey with fn equal(self, other) {
 
 ///|
 /// KGC encryption / key-exchange master private key `ke in [1, N - 1]` (GB/T 38635.3 / .4).
-pub struct EncMasterPrivateKey {
-  priv ke : @field.Fn
+struct EncMasterPrivateKey {
+  ke : @field.Fn
 }
 
 ///|
@@ -370,8 +370,8 @@ pub impl Eq for EncMasterPrivateKey with fn equal(self, other) {
 
 ///|
 /// KGC encryption / key-exchange master public key `P_pub-e in G1` (GB/T 38635.3 / .4).
-pub struct EncMasterPublicKey {
-  priv p_pub_e : @ec.G1Affine
+struct EncMasterPublicKey {
+  p_pub_e : @ec.G1Affine
 }
 
 ///|
@@ -450,8 +450,8 @@ pub impl Eq for EncMasterPublicKey with fn equal(self, other) {
 
 ///|
 /// User encryption / key-exchange private key `de in G2` (GB/T 38635.3 / .4).
-pub struct EncUserPrivateKey {
-  priv de : @ec.G2Affine
+struct EncUserPrivateKey {
+  de : @ec.G2Affine
 }
 
 ///|

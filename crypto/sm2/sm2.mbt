@@ -21,17 +21,17 @@ pub suberror Sm2Error {
 }
 
 ///|
-pub struct PrivateKey {
-  priv d : U256
-  priv pub_x : U256
-  priv pub_y : U256
+struct PrivateKey {
+  d : U256
+  pub_x : U256
+  pub_y : U256
 }
 
 ///|
 #derive(Debug)
-pub struct PublicKey {
-  priv x : U256
-  priv y : U256
+struct PublicKey {
+  x : U256
+  y : U256
 }
 
 ///|

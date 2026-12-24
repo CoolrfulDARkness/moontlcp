@@ -1,11 +1,11 @@
 ///|
 /// Base prime field element `Fp` modulo BN256 `p`, stored in 4x64-bit Montgomery form (`a * R mod p`).
 #derive(Eq, Debug)
-pub struct Fp {
-  priv d0 : UInt64
-  priv d1 : UInt64
-  priv d2 : UInt64
-  priv d3 : UInt64
+struct Fp {
+  d0 : UInt64
+  d1 : UInt64
+  d2 : UInt64
+  d3 : UInt64
 }
 
 ///|

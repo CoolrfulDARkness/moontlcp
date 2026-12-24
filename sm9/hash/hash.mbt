@@ -6,8 +6,8 @@
 
 ///|
 /// Streaming SM3 hasher wrapper delegating directly to `crypto/sm3`.
-pub struct Sm3 {
-  priv inner : @core_sm3.Sm3
+struct Sm3 {
+  inner : @core_sm3.Sm3
 }
 
 ///|

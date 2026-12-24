@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "CoolrfulDARkness/moontlcp/sm9/sign"
 
 import {
@@ -24,9 +24,7 @@ pub fn verify_precomputed(@ec.G2Affine, @field.Fp12, BytesView, BytesView, Signa
 
 // Types and methods
 #derive(@debug.Debug)
-pub struct Signature {
-  // private fields
-}
+type Signature
 pub fn Signature::ct_eq(Self, Self) -> Bool
 pub fn Signature::from_bytes_raw_strict(BytesView) -> Self?
 pub fn Signature::from_bytes_uncompressed_strict(BytesView) -> Self?

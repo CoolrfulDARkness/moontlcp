@@ -4,8 +4,8 @@
 /// canonical BOOLEAN (`0x00`/`0xFF`), and validated BIT STRING / OID / string encodings.
 
 ///|
-pub struct DerWriter {
-  priv buf : Array[Byte]
+struct DerWriter {
+  buf : Array[Byte]
 }
 
 ///|

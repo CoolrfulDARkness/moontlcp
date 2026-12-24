@@ -5,9 +5,9 @@
 /// in BIT STRINGs, and canonical base-128 VLQs in OBJECT IDENTIFIERs.
 
 ///|
-pub struct DerReader {
-  priv data : BytesView
-  priv mut pos : Int32
+struct DerReader {
+  data : BytesView
+  mut pos : Int32
 }
 
 ///|

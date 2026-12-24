@@ -35,8 +35,8 @@ jobs:
           # URLs return 403), so the toolchain cannot be pinned at install time.
           # Record what CI actually used; drift is a warning, not a failure.
           moon version --all
-          recorded=0.1.20261119
-          if ! moon version --all 2>&1 | grep -Fq "0.1.20261119"; then
+          recorded=0.1.20261218
+          if ! moon version --all 2>&1 | grep -Fq "0.1.20261218"; then
             echo "::warning::MoonBit toolchain differs from the recorded $recorded. This build used a different compiler; if the upgrade is intentional, update README.md and this step."
           fi
       - name: Print toolchain versions
@@ -136,8 +136,8 @@ jobs:
           # See the Linux job: the CDN only serves `latest`, so record the actual
           # toolchain and warn on drift instead of failing the build.
           moon version --all
-          $recorded = "0.1.20261119"
-          if ((moon version --all | Out-String) -notmatch '0\.1\.20261119') {
+          $recorded = "0.1.20261218"
+          if ((moon version --all | Out-String) -notmatch '0\.1\.20261218') {
             Write-Host "::warning::MoonBit toolchain differs from the recorded $recorded. This build used a different compiler; if the upgrade is intentional, update README.md and this step."
           }
       - name: Print toolchain versions

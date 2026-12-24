@@ -8,18 +8,5 @@ import {
 }
 
 options(
-  link: {
-    "js": {
-      "exports": [
-        "bridge_gen_test_pki",
-        "bridge_new_client",
-        "bridge_new_server",
-        "bridge_poll_out",
-        "bridge_feed_in",
-        "bridge_send_app",
-        "bridge_close",
-      ],
-      "format": "esm",
-    },
-  },
+  link: { "js": { "format": "esm" } },
 )
