@@ -10,7 +10,11 @@ pub fn bridge_gen_test_pki(String) -> String
 
 pub fn bridge_new_client(String, String, String) -> String
 
+pub fn bridge_new_client_mtls(String, String, String, String, String, String, String) -> String
+
 pub fn bridge_new_server(String, String, String, String, String, String) -> String
+
+pub fn bridge_new_server_mtls(String, String, String, String, String, String, String) -> String
 
 pub fn bridge_poll_out(Int32) -> String
 

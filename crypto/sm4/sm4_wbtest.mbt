@@ -298,3 +298,101 @@ test "SM4 bit-sliced differential vs reference oracle across unaligned lengths 0
     assert_eq(prod.gcm_decrypt(nonce_bytes, aad_bytes, gcm_ct, gcm_tag), pt)
   }
 }
+
+///|
+#cfg(target="native")
+test "SM4 V128 4-lane tau equals scalar tau (exhaustive bytes and pseudo-random words)" {
+  for b = 0; b < 256; b = b + 1 {
+    let b0 = b.reinterpret_as_uint()
+    let b1 = ((b + 64) & 0xFF).reinterpret_as_uint()
+    let b2 = ((b + 128) & 0xFF).reinterpret_as_uint()
+    let b3 = ((b + 192) & 0xFF).reinterpret_as_uint()
+    let w0 = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    let w1 = (b1 << 24) | (b2 << 16) | (b3 << 8) | b0
+    let w2 = (b2 << 24) | (b3 << 16) | (b0 << 8) | b1
+    let w3 = (b3 << 24) | (b0 << 16) | (b1 << 8) | b2
+    let v = @simd.i32x4_const(w0, w1, w2, w3)
+    let r = tau_v128(v)
+    assert_eq(@simd.i32x4_extract_lane(r, 0), tau(w0))
+    assert_eq(@simd.i32x4_extract_lane(r, 1), tau(w1))
+    assert_eq(@simd.i32x4_extract_lane(r, 2), tau(w2))
+    assert_eq(@simd.i32x4_extract_lane(r, 3), tau(w3))
+  }
+  let mut s = 0x12345678U
+  for _i = 0; _i < 1024; _i = _i + 1 {
+    s = s * 1664525U + 1013904223U
+    let w0 = s
+    let w1 = s ^ 0xA5A5A5A5U
+    let w2 = s + 0x12345678U
+    let w3 = s * 3U
+    let v = @simd.i32x4_const(w0, w1, w2, w3)
+    let r = tau_v128(v)
+    assert_eq(@simd.i32x4_extract_lane(r, 0), tau(w0))
+    assert_eq(@simd.i32x4_extract_lane(r, 1), tau(w1))
+    assert_eq(@simd.i32x4_extract_lane(r, 2), tau(w2))
+    assert_eq(@simd.i32x4_extract_lane(r, 3), tau(w3))
+  }
+}
+
+///|
+#cfg(not(target="native"))
+test "SM4 SWAR 2-lane tau equals scalar tau (exhaustive bytes and pseudo-random words)" {
+  for b = 0; b < 256; b = b + 1 {
+    let b0 = b.reinterpret_as_uint()
+    let b1 = ((b + 64) & 0xFF).reinterpret_as_uint()
+    let b2 = ((b + 128) & 0xFF).reinterpret_as_uint()
+    let b3 = ((b + 192) & 0xFF).reinterpret_as_uint()
+    let w0 = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    let w1 = (b1 << 24) | (b2 << 16) | (b3 << 8) | b0
+    let v = w0.to_uint64() | (w1.to_uint64() << 32)
+    let r = tau64(v)
+    assert_eq((r & 0xFFFFFFFFUL).to_uint(), tau(w0))
+    assert_eq((r >> 32).to_uint(), tau(w1))
+  }
+  let mut s = 0x12345678U
+  for _i = 0; _i < 1024; _i = _i + 1 {
+    s = s * 1664525U + 1013904223U
+    let w0 = s
+    let w1 = s ^ 0xA5A5A5A5U
+    let v = w0.to_uint64() | (w1.to_uint64() << 32)
+    let r = tau64(v)
+    assert_eq((r & 0xFFFFFFFFUL).to_uint(), tau(w0))
+    assert_eq((r >> 32).to_uint(), tau(w1))
+  }
+}
+
+///|
+test "SM4 parallel block path matches scalar reference for 0..=40 blocks" {
+  let key_bytes = b"\x01\x23\x45\x67\x89\xab\xcd\xef\xfe\xdc\xba\x98\x76\x54\x32\x10"
+  let prod = Sm4Key::new(key_bytes)
+  for nblocks = 0; nblocks <= 40; nblocks = nblocks + 1 {
+    let len = nblocks * 16
+    let src = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      src[i] = ((i * 37 + nblocks * 11 + 3) & 0xFF).to_byte()
+    }
+    let par = FixedArray::make(len, b'\x00')
+    let ref_buf = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      par[i] = src[i]
+      ref_buf[i] = src[i]
+    }
+    prod.encrypt_blocks_inplace(par, 0, nblocks)
+    for b = 0; b < nblocks; b = b + 1 {
+      prod.encrypt_block_inplace(ref_buf, b * 16)
+    }
+    assert_eq(Bytes::from_array(par), Bytes::from_array(ref_buf))
+    let par_dec = FixedArray::make(len, b'\x00')
+    let ref_dec = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      par_dec[i] = ref_buf[i]
+      ref_dec[i] = ref_buf[i]
+    }
+    prod.decrypt_blocks_inplace(par_dec, 0, nblocks)
+    for b = 0; b < nblocks; b = b + 1 {
+      prod.decrypt_block_inplace(ref_dec, b * 16)
+    }
+    assert_eq(Bytes::from_array(par_dec), Bytes::from_array(ref_dec))
+    assert_eq(Bytes::from_array(par_dec), Bytes::from_array(src))
+  }
+}

@@ -8,19 +8,28 @@ Matrix verified when Tongsuo (`enable-ntls`) is available:
   2. Tongsuo `s_server -enable_ntls` <-> MoonTLCP client (`ECC-SM2-SM4-CBC-SM3`, 0xE013)
   3. MoonTLCP server <-> Tongsuo `s_client -enable_ntls -ntls` (`ECC-SM2-SM4-GCM-SM3`, 0xE053)
   4. MoonTLCP server <-> Tongsuo `s_client -enable_ntls -ntls` (`ECC-SM2-SM4-CBC-SM3`, 0xE013)
+  5. Tongsuo `s_server -enable_ntls -Verify 1` <-> MoonTLCP mTLS client (`ECDHE-SM2-SM4-GCM-SM3`, 0xE051)
+  6. Tongsuo `s_server -enable_ntls -Verify 1` <-> MoonTLCP mTLS client (`ECDHE-SM2-SM4-CBC-SM3`, 0xE011)
+  7. MoonTLCP mTLS server <-> Tongsuo `s_client` with dual client certs (`ECDHE-SM2-SM4-GCM-SM3`, 0xE051)
+  8. MoonTLCP mTLS server <-> Tongsuo `s_client` with dual client certs (`ECDHE-SM2-SM4-CBC-SM3`, 0xE011)
+  9. Long-connection stress: 8 application records over one ECDHE mTLS session (both directions)
+ 10. Multi-connection stress: 4 concurrent ECDHE mTLS sessions x 8 records (both directions)
 
 All temporary certificates, keys, and logs are created inside a `tempfile.TemporaryDirectory`
 and deleted automatically, leaving the git worktree completely clean.
 
 When Tongsuo is NOT installed locally (e.g. developer Windows/macOS workstation), the
 harness still builds `harness/tongsuo_bridge` and executes the real-TCP loopback
-self-test (`MoonTLCP client <-> MoonTLCP server` for both GCM and CBC), then exits 0
-with an informative skip message unless `--require-tongsuo` is passed (used in Linux CI).
+self-test (`MoonTLCP <-> MoonTLCP` for ECC, ECDHE mTLS, long connection, and
+multi-connection stress), then exits 0 with an informative skip message unless
+`--require-tongsuo` is passed (used in Linux CI).
 """
 
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import json
 import os
 import shutil
 import socket
@@ -33,10 +42,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PEER_SCRIPT = ROOT / "harness" / "tongsuo_peer.mjs"
 
+# (display name, Tongsuo cipher name, requires mTLS dual client certs)
 SUITES = [
-    ("ECC-SM2-SM4-GCM-SM3", "ECC_SM4_GCM_SM3"),
-    ("ECC-SM2-SM4-CBC-SM3", "ECC_SM4_CBC_SM3"),
+    ("ECC-SM2-SM4-GCM-SM3", "ECC_SM4_GCM_SM3", False),
+    ("ECC-SM2-SM4-CBC-SM3", "ECC_SM4_CBC_SM3", False),
+    ("ECDHE-SM2-SM4-GCM-SM3", "ECDHE_SM4_GCM_SM3", True),
+    ("ECDHE-SM2-SM4-CBC-SM3", "ECDHE_SM4_CBC_SM3", True),
 ]
+
+STRESS_SUITE = "ECDHE_SM4_GCM_SM3"
+STRESS_CONNECTIONS = 4
+STRESS_MESSAGES = 8
 
 
 def find_moon() -> str:
@@ -108,7 +124,7 @@ def run_cmd(
     cmd: list[str],
     *,
     cwd: Path | None = None,
-    timeout: int = 60,
+    timeout: int = 120,
     inp: bytes | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     res = subprocess.run(cmd, cwd=cwd, input=inp, capture_output=True, timeout=timeout)
@@ -151,54 +167,28 @@ def extract_sm2_priv32_hex(tongsuo: str, key_pem: Path) -> str:
     return priv32.hex()
 
 
-def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
-    """Generate a fresh SM2 Root CA + dual Server Sign & Enc certs with Tongsuo."""
-    cnf = td / "openssl.cnf"
-    cnf.write_text("[req]\ndistinguished_name = dn\n[dn]\n", encoding="ascii")
-    ca_key = td / "ca.key"
-    ca_pem = td / "ca.pem"
-    ca_der = td / "ca.der"
-    sign_key = td / "server_sign.key"
-    sign_csr = td / "server_sign.csr"
-    sign_pem = td / "server_sign.pem"
-    sign_der = td / "server_sign.der"
-    sign_ext = td / "server_sign.ext"
-    enc_key = td / "server_enc.key"
-    enc_csr = td / "server_enc.csr"
-    enc_pem = td / "server_enc.pem"
-    enc_der = td / "server_enc.der"
-    enc_ext = td / "server_enc.ext"
+def issue_dual_certs(
+    tongsuo: str,
+    cnf: Path,
+    ca_pem: Path,
+    ca_key: Path,
+    td: Path,
+    prefix: str,
+    cn: str,
+) -> dict[str, Path | str]:
+    """Issue a sign cert and an enc cert for `cn`, signed by the SM2 Root CA."""
+    sign_key = td / f"{prefix}_sign.key"
+    sign_csr = td / f"{prefix}_sign.csr"
+    sign_pem = td / f"{prefix}_sign.pem"
+    sign_der = td / f"{prefix}_sign.der"
+    sign_ext = td / f"{prefix}_sign.ext"
+    enc_key = td / f"{prefix}_enc.key"
+    enc_csr = td / f"{prefix}_enc.csr"
+    enc_pem = td / f"{prefix}_enc.pem"
+    enc_der = td / f"{prefix}_enc.der"
+    enc_ext = td / f"{prefix}_enc.ext"
 
-    # 1. SM2 Root CA
-    run_cmd([tongsuo, "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:SM2", "-out", str(ca_key)])
-    run_cmd(
-        [
-            tongsuo,
-            "req",
-            "-config",
-            str(cnf),
-            "-x509",
-            "-new",
-            "-key",
-            str(ca_key),
-            "-sm3",
-            "-sigopt",
-            "distid:1234567812345678",
-            "-days",
-            "365",
-            "-subj",
-            "/CN=Tongsuo-MoonTLCP-SM2-CA",
-            "-addext",
-            "basicConstraints=critical,CA:TRUE",
-            "-addext",
-            "keyUsage=critical,keyCertSign,cRLSign",
-            "-out",
-            str(ca_pem),
-        ]
-    )
-    run_cmd([tongsuo, "x509", "-in", str(ca_pem), "-outform", "DER", "-out", str(ca_der)])
-
-    # 2. Server Sign Cert (digitalSignature, nonRepudiation)
+    # Signing certificate (digitalSignature, nonRepudiation)
     run_cmd([tongsuo, "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:SM2", "-out", str(sign_key)])
     run_cmd(
         [
@@ -213,7 +203,7 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
             "-sigopt",
             "distid:1234567812345678",
             "-subj",
-            "/CN=localhost",
+            f"/CN={cn}",
             "-out",
             str(sign_csr),
         ]
@@ -247,7 +237,7 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
     )
     run_cmd([tongsuo, "x509", "-in", str(sign_pem), "-outform", "DER", "-out", str(sign_der)])
 
-    # 3. Server Enc Cert (keyEncipherment, dataEncipherment, keyAgreement)
+    # Encryption certificate (keyEncipherment, dataEncipherment, keyAgreement)
     run_cmd([tongsuo, "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:SM2", "-out", str(enc_key)])
     run_cmd(
         [
@@ -262,7 +252,7 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
             "-sigopt",
             "distid:1234567812345678",
             "-subj",
-            "/CN=localhost",
+            f"/CN={cn}",
             "-out",
             str(enc_csr),
         ]
@@ -297,8 +287,6 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
     run_cmd([tongsuo, "x509", "-in", str(enc_pem), "-outform", "DER", "-out", str(enc_der)])
 
     return {
-        "ca_pem": ca_pem,
-        "ca_der": ca_der,
         "sign_pem": sign_pem,
         "sign_der": sign_der,
         "sign_key": sign_key,
@@ -310,15 +298,96 @@ def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
     }
 
 
+def generate_tlcp_pki(tongsuo: str, td: Path) -> dict[str, Path | str]:
+    """Generate a fresh SM2 Root CA + dual server and client certs with Tongsuo."""
+    cnf = td / "openssl.cnf"
+    cnf.write_text("[req]\ndistinguished_name = dn\n[dn]\n", encoding="ascii")
+    ca_key = td / "ca.key"
+    ca_pem = td / "ca.pem"
+    ca_der = td / "ca.der"
+
+    # 1. SM2 Root CA
+    run_cmd([tongsuo, "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:SM2", "-out", str(ca_key)])
+    run_cmd(
+        [
+            tongsuo,
+            "req",
+            "-config",
+            str(cnf),
+            "-x509",
+            "-new",
+            "-key",
+            str(ca_key),
+            "-sm3",
+            "-sigopt",
+            "distid:1234567812345678",
+            "-days",
+            "365",
+            "-subj",
+            "/CN=Tongsuo-MoonTLCP-SM2-CA",
+            "-addext",
+            "basicConstraints=critical,CA:TRUE",
+            "-addext",
+            "keyUsage=critical,keyCertSign,cRLSign",
+            "-out",
+            str(ca_pem),
+        ]
+    )
+    run_cmd([tongsuo, "x509", "-in", str(ca_pem), "-outform", "DER", "-out", str(ca_der)])
+
+    server = issue_dual_certs(tongsuo, cnf, ca_pem, ca_key, td, "server", "localhost")
+    client = issue_dual_certs(tongsuo, cnf, ca_pem, ca_key, td, "client", "client.moontlcp.local")
+
+    return {
+        "ca_pem": ca_pem,
+        "ca_der": ca_der,
+        "sign_pem": server["sign_pem"],
+        "sign_der": server["sign_der"],
+        "sign_key": server["sign_key"],
+        "sign_priv_hex": server["sign_priv_hex"],
+        "enc_pem": server["enc_pem"],
+        "enc_der": server["enc_der"],
+        "enc_key": server["enc_key"],
+        "enc_priv_hex": server["enc_priv_hex"],
+        "client_sign_pem": client["sign_pem"],
+        "client_sign_der": client["sign_der"],
+        "client_sign_key": client["sign_key"],
+        "client_sign_priv_hex": client["sign_priv_hex"],
+        "client_enc_pem": client["enc_pem"],
+        "client_enc_der": client["enc_der"],
+        "client_enc_key": client["enc_key"],
+        "client_enc_priv_hex": client["enc_priv_hex"],
+    }
+
+
+def parse_result_line(stdout: bytes) -> dict:
+    for line in stdout.decode("utf-8", errors="replace").splitlines():
+        if line.startswith("RESULT "):
+            return json.loads(line[len("RESULT ") :])
+    raise RuntimeError(f"missing RESULT line in stdout:\n{stdout.decode(errors='replace')}")
+
+
+def message_tokens(prefix: str, count: int) -> list[str]:
+    if count == 1:
+        return [prefix]
+    return [f"{prefix}-{i}" for i in range(count)]
+
+
 def test_tongsuo_server_vs_moontlcp_client(
-    tongsuo: str, node: str, pki: dict[str, Path | str], tongsuo_suite: str
+    tongsuo: str,
+    node: str,
+    pki: dict[str, Path | str],
+    suite: str,
+    mtls: bool,
+    messages: int = 1,
 ) -> None:
     """Direction A: Tongsuo `s_server -enable_ntls` <-> MoonTLCP client over real TCP."""
     port = pick_free_port()
-    c2s_token = f"MOONTCLP-CLIENT-TO-TONGSUO-SERVER-{tongsuo_suite}\n"
-    s2c_token = f"TONGSUO-SERVER-TO-MOONTCLP-CLIENT-{tongsuo_suite}\n"
+    c2s_prefix = f"MOONTCLP-CLIENT-TO-TONGSUO-SERVER-{suite}"
+    s2c_prefix = f"TONGSUO-SERVER-TO-MOONTCLP-CLIENT-{suite}"
+    c2s_tokens = message_tokens(c2s_prefix, messages)
+    s2c_tokens = message_tokens(s2c_prefix, messages)
 
-    # Use -naccept 1 and read stdout until "ACCEPT" (never probe with dummy TCP!)
     srv_cmd = [
         tongsuo,
         "s_server",
@@ -334,10 +403,13 @@ def test_tongsuo_server_vs_moontlcp_client(
         "-enc_key",
         str(pki["enc_key"]),
         "-cipher",
-        tongsuo_suite,
+        suite,
         "-naccept",
         "1",
     ]
+    if mtls:
+        srv_cmd.extend(["-Verify", "1", "-CAfile", str(pki["ca_pem"])])
+
     srv = subprocess.Popen(
         srv_cmd,
         stdin=subprocess.PIPE,
@@ -348,7 +420,7 @@ def test_tongsuo_server_vs_moontlcp_client(
         assert srv.stdout is not None and srv.stdin is not None
         ready = False
         banner_lines: list[str] = []
-        deadline = time.monotonic() + 10.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             if srv.poll() is not None:
                 err_out = srv.stderr.read().decode(errors="replace") if srv.stderr else ""
@@ -365,49 +437,78 @@ def test_tongsuo_server_vs_moontlcp_client(
         if not ready:
             raise RuntimeError(f"tongsuo s_server did not print ACCEPT: {''.join(banner_lines)}")
 
-        # Pre-queue the server's application message on s_server stdin; s_server sends
-        # it as soon as the TLCP handshake completes.
-        srv.stdin.write(s2c_token.encode("utf-8"))
+        # Pre-queue the server's application messages on s_server stdin; s_server sends
+        # them as soon as the TLCP handshake completes.
+        for tok in s2c_tokens:
+            srv.stdin.write((tok + "\n").encode("utf-8"))
         srv.stdin.flush()
 
-        cli = run_cmd(
-            [
-                node,
-                str(PEER_SCRIPT),
-                "--mode",
-                "client",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(port),
-                "--suite",
-                tongsuo_suite,
-                "--ca-der",
-                str(pki["ca_der"]),
-                "--send",
-                c2s_token,
-                "--expect",
-                s2c_token.strip(),
-            ],
-            cwd=ROOT,
-            timeout=20,
-        )
+        cli_cmd = [
+            node,
+            str(PEER_SCRIPT),
+            "--mode",
+            "client",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--suite",
+            suite,
+            "--ca-der",
+            str(pki["ca_der"]),
+            "--timeout",
+            "120000",
+        ]
+        if mtls:
+            cli_cmd.extend(
+                [
+                    "--client-sign-der",
+                    str(pki["client_sign_der"]),
+                    "--client-sign-priv-hex",
+                    str(pki["client_sign_priv_hex"]),
+                    "--client-enc-der",
+                    str(pki["client_enc_der"]),
+                    "--client-enc-priv-hex",
+                    str(pki["client_enc_priv_hex"]),
+                ]
+            )
+        if messages == 1:
+            cli_cmd.extend(["--send", c2s_tokens[0] + "\n", "--expect", s2c_tokens[0]])
+        else:
+            cli_cmd.extend(
+                [
+                    "--send-count",
+                    str(messages),
+                    "--send-prefix",
+                    c2s_prefix,
+                    "--expect-count",
+                    str(messages),
+                    "--expect-prefix",
+                    s2c_prefix,
+                ]
+            )
+
+        cli = run_cmd(cli_cmd, cwd=ROOT, timeout=180)
+        result = parse_result_line(cli.stdout)
+        if result.get("peer_cn") != "localhost":
+            raise RuntimeError(f"unexpected server peer_cn: {result}")
 
         srv.stdin.close()
-        srv_out, srv_err = srv.communicate(timeout=10)
+        srv_out, srv_err = srv.communicate(timeout=30)
         srv_text = srv_out.decode("utf-8", errors="replace")
         srv_err_text = srv_err.decode("utf-8", errors="replace")
-        if c2s_token.strip() not in srv_text:
+        missing = [tok for tok in c2s_tokens if tok not in srv_text]
+        if missing:
             raise RuntimeError(
-                f"Tongsuo s_server did not receive client plaintext!\n"
-                f"Expected: {c2s_token.strip()!r}\n"
+                f"Tongsuo s_server did not receive client plaintext tokens {missing}!\n"
                 f"s_server stdout:\n{srv_text}\n"
                 f"s_server stderr:\n{srv_err_text}\n"
                 f"client stdout:\n{cli.stdout.decode(errors='replace')}"
             )
+        mode = "mTLS" if mtls else "ECC"
         print(
-            f"  [PASS] Tongsuo s_server <-> MoonTLCP client ({tongsuo_suite}): "
-            f"bidirectional TLCP 1.1 handshake + encrypted app data verified"
+            f"  [PASS] Tongsuo s_server <-> MoonTLCP client ({suite}, {mode}, "
+            f"{messages} msg): bidirectional TLCP 1.1 handshake + encrypted app data verified"
         )
     finally:
         if srv.poll() is None:
@@ -418,38 +519,86 @@ def test_tongsuo_server_vs_moontlcp_client(
                 srv.kill()
 
 
+def run_s_client(
+    cli_cmd: list[str],
+    payload: bytes,
+    timeout: int = 180,
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        cli_cmd,
+        input=payload,
+        capture_output=True,
+        timeout=timeout,
+    )
+
+
 def test_moontlcp_server_vs_tongsuo_client(
-    tongsuo: str, node: str, pki: dict[str, Path | str], tongsuo_suite: str
+    tongsuo: str,
+    node: str,
+    pki: dict[str, Path | str],
+    suite: str,
+    mtls: bool,
+    messages: int = 1,
+    connections: int = 1,
 ) -> None:
     """Direction B: MoonTLCP server <-> Tongsuo `s_client -enable_ntls -ntls` over real TCP."""
-    c2s_token = f"TONGSUO-CLIENT-TO-MOONTCLP-SERVER-{tongsuo_suite}\n"
-    s2c_token = f"MOONTCLP-SERVER-TO-TONGSUO-CLIENT-{tongsuo_suite}\n"
+    c2s_prefix = f"TONGSUO-CLIENT-TO-MOONTCLP-SERVER-{suite}"
+    s2c_prefix = f"MOONTCLP-SERVER-TO-TONGSUO-CLIENT-{suite}"
+    c2s_tokens = message_tokens(c2s_prefix, messages)
+    s2c_tokens = message_tokens(s2c_prefix, messages)
+
+    srv_cmd = [
+        node,
+        str(PEER_SCRIPT),
+        "--mode",
+        "server",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--suite",
+        suite,
+        "--sign-der",
+        str(pki["sign_der"]),
+        "--sign-priv-hex",
+        str(pki["sign_priv_hex"]),
+        "--enc-der",
+        str(pki["enc_der"]),
+        "--enc-priv-hex",
+        str(pki["enc_priv_hex"]),
+        "--timeout",
+        "180000",
+    ]
+    if mtls:
+        srv_cmd.extend(
+            [
+                "--require-client-cert",
+                "--client-ca-der",
+                str(pki["ca_der"]),
+                "--expect-peer-cn",
+                "client.moontlcp.local",
+            ]
+        )
+    if connections > 1:
+        srv_cmd.extend(["--connections", str(connections)])
+    if messages == 1:
+        srv_cmd.extend(["--expect", c2s_tokens[0], "--reply", s2c_tokens[0] + "\n"])
+    else:
+        srv_cmd.extend(
+            [
+                "--expect-count",
+                str(messages),
+                "--expect-prefix",
+                c2s_prefix,
+                "--reply-count",
+                str(messages),
+                "--reply-prefix",
+                s2c_prefix,
+            ]
+        )
 
     srv = subprocess.Popen(
-        [
-            node,
-            str(PEER_SCRIPT),
-            "--mode",
-            "server",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "0",
-            "--suite",
-            tongsuo_suite,
-            "--sign-der",
-            str(pki["sign_der"]),
-            "--sign-priv-hex",
-            str(pki["sign_priv_hex"]),
-            "--enc-der",
-            str(pki["enc_der"]),
-            "--enc-priv-hex",
-            str(pki["enc_priv_hex"]),
-            "--expect",
-            c2s_token.strip(),
-            "--reply",
-            s2c_token,
-        ],
+        srv_cmd,
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -475,42 +624,74 @@ def test_moontlcp_server_vs_tongsuo_client(
             str(pki["ca_pem"]),
             "-verify_return_error",
             "-cipher",
-            tongsuo_suite,
+            suite,
             "-ign_eof",
         ]
-        cli = subprocess.run(
-            cli_cmd,
-            input=c2s_token.encode("utf-8"),
-            capture_output=True,
-            timeout=20,
-        )
-        srv_out, srv_err = srv.communicate(timeout=15)
+        if mtls:
+            cli_cmd.extend(
+                [
+                    "-sign_cert",
+                    str(pki["client_sign_pem"]),
+                    "-sign_key",
+                    str(pki["client_sign_key"]),
+                    "-enc_cert",
+                    str(pki["client_enc_pem"]),
+                    "-enc_key",
+                    str(pki["client_enc_key"]),
+                ]
+            )
+
+        if messages == 1:
+            payload = (c2s_tokens[0] + "\n").encode("utf-8")
+        else:
+            payload = "".join(tok + "\n" for tok in c2s_tokens).encode("utf-8")
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=connections) as pool:
+            futures = [
+                pool.submit(run_s_client, cli_cmd, payload) for _ in range(connections)
+            ]
+            clients = [f.result() for f in futures]
+
+        srv_out, srv_err = srv.communicate(timeout=60)
         if srv.returncode != 0:
             raise RuntimeError(
                 f"MoonTLCP server failed ({srv.returncode}):\n"
                 f"STDOUT:\n{srv_out.decode(errors='replace')}\n"
-                f"STDERR:\n{srv_err.decode(errors='replace')}\n"
-                f"s_client rc={cli.returncode}\n"
-                f"s_client STDOUT:\n{cli.stdout.decode(errors='replace')}\n"
-                f"s_client STDERR:\n{cli.stderr.decode(errors='replace')}"
+                f"STDERR:\n{srv_err.decode(errors='replace')}"
             )
-        cli_text = cli.stdout.decode("utf-8", errors="replace")
-        cli_err_text = cli.stderr.decode("utf-8", errors="replace")
-        if cli.returncode != 0 or s2c_token.strip() not in cli_text:
+        srv_result = parse_result_line(srv_out)
+        results = (
+            srv_result["results"]
+            if connections > 1
+            else [srv_result]
+        )
+        if len(results) != connections:
             raise RuntimeError(
-                f"Tongsuo s_client failed or missed server reply (rc={cli.returncode})!\n"
-                f"Expected: {s2c_token.strip()!r}\n"
-                f"s_client stdout:\n{cli_text}\n"
-                f"s_client stderr:\n{cli_err_text}\n"
-                f"server stdout:\n{srv_out.decode(errors='replace')}"
+                f"expected {connections} server connection results, got {len(results)}: {srv_result}"
             )
-        if "Verify return code: 0 (ok)" not in cli_text:
-            raise RuntimeError(
-                f"Tongsuo s_client did not report Verify return code: 0 (ok)!\n{cli_text}"
-            )
+        for res in results:
+            if mtls and res.get("peer_cn") != "client.moontlcp.local":
+                raise RuntimeError(f"unexpected client peer_cn: {res}")
+
+        for idx, cli in enumerate(clients):
+            cli_text = cli.stdout.decode("utf-8", errors="replace")
+            cli_err_text = cli.stderr.decode("utf-8", errors="replace")
+            missing = [tok for tok in s2c_tokens if tok not in cli_text]
+            if cli.returncode != 0 or missing:
+                raise RuntimeError(
+                    f"Tongsuo s_client #{idx} failed or missed server replies (rc={cli.returncode}, missing={missing})!\n"
+                    f"s_client stdout:\n{cli_text}\n"
+                    f"s_client stderr:\n{cli_err_text}\n"
+                    f"server stdout:\n{srv_out.decode(errors='replace')}"
+                )
+            if "Verify return code: 0 (ok)" not in cli_text:
+                raise RuntimeError(
+                    f"Tongsuo s_client #{idx} did not report Verify return code: 0 (ok)!\n{cli_text}"
+                )
+        mode = "mTLS" if mtls else "ECC"
         print(
-            f"  [PASS] MoonTLCP server <-> Tongsuo s_client ({tongsuo_suite}): "
-            f"CA-verified bidirectional TLCP 1.1 handshake + encrypted app data verified"
+            f"  [PASS] MoonTLCP server <-> Tongsuo s_client ({suite}, {mode}, "
+            f"{connections} conn x {messages} msg): CA-verified bidirectional TLCP 1.1 verified"
         )
     finally:
         if srv.poll() is None:
@@ -519,6 +700,48 @@ def test_moontlcp_server_vs_tongsuo_client(
                 srv.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 srv.kill()
+
+
+def run_stress_matrix(
+    tongsuo: str,
+    node: str,
+    pki: dict[str, Path | str],
+) -> None:
+    """Long-connection and multi-connection ECDHE mTLS stress in both directions."""
+    print(
+        f"[4/4] Running ECDHE mTLS stress: {STRESS_CONNECTIONS} concurrent connections "
+        f"x {STRESS_MESSAGES} records per direction..."
+    )
+    # Direction A: N independent Tongsuo s_server processes, N concurrent MoonTLCP clients.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=STRESS_CONNECTIONS) as pool:
+        futures = [
+            pool.submit(
+                test_tongsuo_server_vs_moontlcp_client,
+                tongsuo,
+                node,
+                pki,
+                STRESS_SUITE,
+                True,
+                STRESS_MESSAGES,
+            )
+            for _ in range(STRESS_CONNECTIONS)
+        ]
+        for f in futures:
+            f.result()
+    # Direction B: one MoonTLCP server accepting N concurrent Tongsuo s_clients.
+    test_moontlcp_server_vs_tongsuo_client(
+        tongsuo,
+        node,
+        pki,
+        STRESS_SUITE,
+        True,
+        messages=STRESS_MESSAGES,
+        connections=STRESS_CONNECTIONS,
+    )
+    print(
+        f"  [PASS] ECDHE mTLS stress: {STRESS_CONNECTIONS} connections x "
+        f"{STRESS_MESSAGES} records passed in both directions"
+    )
 
 
 def main() -> int:
@@ -533,12 +756,15 @@ def main() -> int:
     moon = find_moon()
     node = find_node()
 
-    print("[1/3] Building MoonTLCP Tongsuo bridge (`harness/tongsuo_bridge`, JS ESM release)...")
-    run_cmd([moon, "build", "harness/tongsuo_bridge", "--target", "js", "--release"], cwd=ROOT, timeout=120)
+    print("[1/4] Building MoonTLCP Tongsuo bridge (`harness/tongsuo_bridge`, JS ESM release)...")
+    run_cmd([moon, "build", "harness/tongsuo_bridge", "--target", "js", "--release"], cwd=ROOT, timeout=180)
 
-    print("[2/3] Running real-TCP loopback bridge self-test (MoonTLCP <-> MoonTLCP, GCM + CBC)...")
-    st = run_cmd([node, str(PEER_SCRIPT), "--mode", "self-test"], cwd=ROOT, timeout=30)
-    print(f"  [PASS] Loopback self-test: {st.stdout.decode('utf-8', errors='replace').strip()}")
+    print(
+        "[2/4] Running real-TCP loopback bridge self-test "
+        "(ECC + ECDHE mTLS + long connection + multi-connection stress)..."
+    )
+    st = run_cmd([node, str(PEER_SCRIPT), "--mode", "self-test"], cwd=ROOT, timeout=180)
+    print(f"  [PASS] Loopback self-test: {st.stdout.decode('utf-8', errors='replace').strip()[:160]}...")
 
     tongsuo = find_tongsuo()
     if tongsuo is None:
@@ -554,15 +780,23 @@ def main() -> int:
         return 0
 
     ver = run_cmd([tongsuo, "version"]).stdout.decode("utf-8", errors="replace").strip()
-    print(f"[3/3] Running live bidirectional TCP TLCP 1.1 interop against {ver} ({tongsuo})...")
+    print(f"[3/4] Running live bidirectional TCP TLCP 1.1 interop against {ver} ({tongsuo})...")
 
     with tempfile.TemporaryDirectory(prefix="moontlcp_tongsuo_") as tmp:
         pki = generate_tlcp_pki(tongsuo, Path(tmp))
-        for tongsuo_suite, _ in SUITES:
-            test_tongsuo_server_vs_moontlcp_client(tongsuo, node, pki, tongsuo_suite)
-            test_moontlcp_server_vs_tongsuo_client(tongsuo, node, pki, tongsuo_suite)
+        for display, tongsuo_suite, mtls in SUITES:
+            test_tongsuo_server_vs_moontlcp_client(
+                tongsuo, node, pki, tongsuo_suite, mtls
+            )
+            test_moontlcp_server_vs_tongsuo_client(
+                tongsuo, node, pki, tongsuo_suite, mtls
+            )
+        run_stress_matrix(tongsuo, node, pki)
 
-    print("\nALL 4/4 LIVE TONGSUO (enable-ntls) <-> MOONTCLP TLCP 1.1 HANDSHAKES PASSED!")
+    print(
+        "\nALL 8/8 LIVE TONGSUO (enable-ntls) <-> MOONTCLP TLCP 1.1 HANDSHAKES "
+        "+ ECDHE mTLS STRESS PASSED!"
+    )
     return 0
 
 
