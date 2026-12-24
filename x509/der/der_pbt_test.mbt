@@ -223,3 +223,34 @@ test "DER length boundary headers: 1/2/3/4-octet canonical, overflow, and trunca
     assert_eq(err, Some("UnexpectedEof"))
   }
 }
+
+///|
+test "DER 3-octet and 4-octet canonical length encoding and round-trip" {
+  // 3-octet length: 65536 bytes -> 0x83 0x01 0x00 0x00.
+  let content3 = Bytes::make(65536, b'\x5a')
+  let w3 = @der.DerWriter::new()
+  w3.write_tlv(b'\x04', content3[:])
+  let der3 = w3.to_bytes()
+  assert_eq(der3.length(), 5 + 65536)
+  assert_eq(der3[0:5].to_owned(), b"\x04\x83\x01\x00\x00")
+  let r3 = @der.DerReader::new(der3[:])
+  let (tag3, out3, full3) = r3.read_tlv_with_raw()
+  assert_eq(tag3, b'\x04')
+  assert_eq(out3.length(), 65536)
+  assert_eq(full3.length(), der3.length())
+  assert_true(r3.is_empty())
+
+  // 4-octet length: 16 MiB + 1 bytes -> 0x84 0x01 0x00 0x00 0x01.
+  let content4 = Bytes::make(0x01000000 + 1, b'\xa5')
+  let w4 = @der.DerWriter::new()
+  w4.write_tlv(b'\x04', content4[:])
+  let der4 = w4.to_bytes()
+  assert_eq(der4.length(), 6 + content4.length())
+  assert_eq(der4[0:6].to_owned(), b"\x04\x84\x01\x00\x00\x01")
+  let r4 = @der.DerReader::new(der4[:])
+  let (tag4, out4, full4) = r4.read_tlv_with_raw()
+  assert_eq(tag4, b'\x04')
+  assert_eq(out4.length(), content4.length())
+  assert_eq(full4.length(), der4.length())
+  assert_true(r4.is_empty())
+}

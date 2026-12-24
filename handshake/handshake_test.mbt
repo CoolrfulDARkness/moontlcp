@@ -408,12 +408,12 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
   assert_eq(ms, @sm3.tlcp_prf(pms, b"master secret", concat_all([cr, sr]), 48))
   // 2. CBC KeyBlock (32/32/16/16/16/16 = 128B)
   let kb_cbc = @handshake.derive_key_block(ms, sr, cr, @handshake.EccSm4CbcSm3)
-  assert_eq(kb_cbc.client_mac_key.length(), 32)
-  assert_eq(kb_cbc.server_mac_key.length(), 32)
-  assert_eq(kb_cbc.client_write_key.length(), 16)
-  assert_eq(kb_cbc.server_write_key.length(), 16)
-  assert_eq(kb_cbc.client_write_iv.length(), 16)
-  assert_eq(kb_cbc.server_write_iv.length(), 16)
+  assert_eq(kb_cbc.client_mac_key().length(), 32)
+  assert_eq(kb_cbc.server_mac_key().length(), 32)
+  assert_eq(kb_cbc.client_write_key().length(), 16)
+  assert_eq(kb_cbc.server_write_key().length(), 16)
+  assert_eq(kb_cbc.client_write_iv().length(), 16)
+  assert_eq(kb_cbc.server_write_iv().length(), 16)
   let expected_cbc = @sm3.tlcp_prf(
     ms,
     b"key expansion",
@@ -422,12 +422,12 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
   )
   assert_eq(
     concat_all([
-      kb_cbc.client_mac_key,
-      kb_cbc.server_mac_key,
-      kb_cbc.client_write_key,
-      kb_cbc.server_write_key,
-      kb_cbc.client_write_iv,
-      kb_cbc.server_write_iv,
+      kb_cbc.client_mac_key(),
+      kb_cbc.server_mac_key(),
+      kb_cbc.client_write_key(),
+      kb_cbc.server_write_key(),
+      kb_cbc.client_write_iv(),
+      kb_cbc.server_write_iv(),
     ]),
     expected_cbc,
   )
@@ -435,15 +435,21 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
   let c_tx = @record.RecordLayer::new()
   let s_rx = @record.RecordLayer::new()
   c_tx.set_cipher(
-    @record.CipherState::new_cbc(kb_cbc.client_write_key, kb_cbc.client_mac_key),
+    @record.CipherState::new_cbc(
+      kb_cbc.client_write_key(),
+      kb_cbc.client_mac_key(),
+    ),
   )
   s_rx.set_cipher(
-    @record.CipherState::new_cbc(kb_cbc.client_write_key, kb_cbc.client_mac_key),
+    @record.CipherState::new_cbc(
+      kb_cbc.client_write_key(),
+      kb_cbc.client_mac_key(),
+    ),
   )
   let cbc_wire = c_tx.seal(
     @record.ApplicationData,
     b"CBC keyblock ok",
-    kb_cbc.client_write_iv,
+    kb_cbc.client_write_iv(),
   )
   let (cbc_raw, _) = @record.decode_record(cbc_wire[:])
   assert_eq(s_rx.open(cbc_raw), b"CBC keyblock ok")
@@ -454,12 +460,12 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
     cr,
     @handshake.EcdheSm4GcmSm3,
   )
-  assert_eq(kb_gcm.client_mac_key.length(), 0)
-  assert_eq(kb_gcm.server_mac_key.length(), 0)
-  assert_eq(kb_gcm.client_write_key.length(), 16)
-  assert_eq(kb_gcm.server_write_key.length(), 16)
-  assert_eq(kb_gcm.client_write_iv.length(), 4)
-  assert_eq(kb_gcm.server_write_iv.length(), 4)
+  assert_eq(kb_gcm.client_mac_key().length(), 0)
+  assert_eq(kb_gcm.server_mac_key().length(), 0)
+  assert_eq(kb_gcm.client_write_key().length(), 16)
+  assert_eq(kb_gcm.server_write_key().length(), 16)
+  assert_eq(kb_gcm.client_write_iv().length(), 4)
+  assert_eq(kb_gcm.server_write_iv().length(), 4)
   let expected_gcm = @sm3.tlcp_prf(
     ms,
     b"key expansion",
@@ -468,10 +474,10 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
   )
   assert_eq(
     concat_all([
-      kb_gcm.client_write_key,
-      kb_gcm.server_write_key,
-      kb_gcm.client_write_iv,
-      kb_gcm.server_write_iv,
+      kb_gcm.client_write_key(),
+      kb_gcm.server_write_key(),
+      kb_gcm.client_write_iv(),
+      kb_gcm.server_write_iv(),
     ]),
     expected_gcm,
   )
@@ -480,14 +486,14 @@ test "Key Schedule (CBC 128B vs GCM 40B), verify_data, Transcript, and RecordLay
   let gs_rx = @record.RecordLayer::new()
   gc_tx.set_cipher(
     @record.CipherState::new_gcm(
-      kb_gcm.client_write_key,
-      kb_gcm.client_write_iv,
+      kb_gcm.client_write_key(),
+      kb_gcm.client_write_iv(),
     ),
   )
   gs_rx.set_cipher(
     @record.CipherState::new_gcm(
-      kb_gcm.client_write_key,
-      kb_gcm.client_write_iv,
+      kb_gcm.client_write_key(),
+      kb_gcm.client_write_iv(),
     ),
   )
   let gcm_wire = gc_tx.seal(

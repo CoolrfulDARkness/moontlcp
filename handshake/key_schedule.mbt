@@ -45,14 +45,50 @@ pub fn derive_master_secret(
 
 ///|
 /// Partitioned symmetric key material derived from `master_secret`.
-#derive(Debug, Eq)
-pub(all) struct KeyBlock {
+#derive(Eq)
+struct KeyBlock {
   client_mac_key : Bytes
   server_mac_key : Bytes
   client_write_key : Bytes
   server_write_key : Bytes
   client_write_iv : Bytes
   server_write_iv : Bytes
+}
+
+///|
+/// Returns the client MAC key (32 bytes for CBC suites, empty for GCM suites).
+pub fn KeyBlock::client_mac_key(self : KeyBlock) -> Bytes {
+  self.client_mac_key
+}
+
+///|
+/// Returns the server MAC key (32 bytes for CBC suites, empty for GCM suites).
+pub fn KeyBlock::server_mac_key(self : KeyBlock) -> Bytes {
+  self.server_mac_key
+}
+
+///|
+/// Returns the client write key (16 bytes).
+pub fn KeyBlock::client_write_key(self : KeyBlock) -> Bytes {
+  self.client_write_key
+}
+
+///|
+/// Returns the server write key (16 bytes).
+pub fn KeyBlock::server_write_key(self : KeyBlock) -> Bytes {
+  self.server_write_key
+}
+
+///|
+/// Returns the client write IV (16 bytes for CBC suites, 4 bytes for GCM suites).
+pub fn KeyBlock::client_write_iv(self : KeyBlock) -> Bytes {
+  self.client_write_iv
+}
+
+///|
+/// Returns the server write IV (16 bytes for CBC suites, 4 bytes for GCM suites).
+pub fn KeyBlock::server_write_iv(self : KeyBlock) -> Bytes {
+  self.server_write_iv
 }
 
 ///|
@@ -116,7 +152,7 @@ pub fn compute_verify_data(
 ///|
 /// Rolling SM3 handshake transcript accumulator that also retains the raw
 /// message byte stream (required for SM2 `CertificateVerify` signing).
-pub struct Transcript {
+struct Transcript {
   hasher : @sm3.Sm3
   raw : Array[Byte]
 }

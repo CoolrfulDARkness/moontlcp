@@ -55,7 +55,7 @@ fn main {
 
   // 4. X.509 SM2 Root CA + Server Sign Cert + Server Enc Cert
   let pki = try! @x509.generate_test_pki(b"moontlcp-openssl-interop-pki-v1")
-  emit("X509_CA_DER", pki.ca_cert.raw_der)
-  emit("X509_SIGN_DER", pki.server_sign_cert.raw_der)
-  emit("X509_ENC_DER", pki.server_enc_cert.raw_der)
+  emit("X509_CA_DER", pki.ca_cert().raw_der)
+  emit("X509_SIGN_DER", pki.server_sign_cert().raw_der)
+  emit("X509_ENC_DER", pki.server_enc_cert().raw_der)
 }

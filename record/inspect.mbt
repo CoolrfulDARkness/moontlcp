@@ -95,10 +95,10 @@ pub fn inspect_record_stream(
   let views : Array[RecordView] = []
   let mut off = 0
   while off < raw.length() {
+    let view = inspect_record_at(raw, off)
     if views.length() >= MAX_INSPECT_RECORDS {
       raise RecordOverflow(views.length() + 1)
     }
-    let view = inspect_record_at(raw, off)
     views.push(view)
     off = off + view.total_wire_len
   }

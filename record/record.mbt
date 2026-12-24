@@ -281,7 +281,7 @@ fn build_aad(
 ///|
 /// Stateful one-directional TLCP 1.1 record layer tracking cipher state and
 /// 64-bit record sequence number.
-pub struct RecordLayer {
+struct RecordLayer {
   mut cipher : CipherState
   mut seq : UInt64
 }

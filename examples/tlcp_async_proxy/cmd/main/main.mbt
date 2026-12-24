@@ -92,15 +92,12 @@ async fn main {
           cg.spawn(() => {
             @proxy.send_tlcp_http_request(
               proxy_addr,
-              {
-                trust_anchors: verified_server.trust_anchors,
-                cipher_suites: [@handshake.EccSm4GcmSm3],
-                client_certs: None,
-                resume_session: None,
-                seed: @moontlcp.sm3_hash(
+              @state.ClientConfig::new(
+                verified_server.trust_anchors,
+                @moontlcp.sm3_hash(
                   @utf8.encode("demo-ecc-full-" + idx.to_string()),
                 ),
-              },
+              ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None),
               @proxy.build_http_request(
                 "POST",
                 "/api/v1/pay/" + idx.to_string(),
@@ -120,13 +117,10 @@ async fn main {
       first_wave[0].handshake_wire_out
     let resumed_res = @proxy.send_tlcp_http_request(
       proxy_addr,
-      {
-        trust_anchors: verified_server.trust_anchors,
-        cipher_suites: [@handshake.EccSm4GcmSm3],
-        client_certs: None,
-        resume_session: first_wave[0].exported_session,
-        seed: b"demo-ecc-resumed",
-      },
+      @state.ClientConfig::new(
+        verified_server.trust_anchors,
+        b"demo-ecc-resumed",
+      ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(first_wave[0].exported_session),
       @proxy.build_http_request("GET", "/api/v1/balance", ""),
     )
     let res_hs = resumed_res.handshake_wire_in + resumed_res.handshake_wire_out
@@ -141,13 +135,10 @@ async fn main {
       resumed_res.status_line,
     )
     // Live tamper drill on the same live proxy
-    let tamper_client = @proxy.AsyncTlcpClientStream::connect(proxy_addr, {
-      trust_anchors: verified_server.trust_anchors,
-      cipher_suites: [@handshake.EccSm4GcmSm3],
-      client_certs: None,
-      resume_session: None,
-      seed: b"demo-tamper-client",
-    })
+    let tamper_client = @proxy.AsyncTlcpClientStream::connect(proxy_addr, @state.ClientConfig::new(
+      verified_server.trust_anchors,
+      b"demo-tamper-client",
+    ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None))
     let wire = tamper_client.seal_record_bytes(
       @proxy.build_http_request("POST", "/api/v1/forged", "tamper"),
     )
@@ -206,22 +197,19 @@ async fn main {
           cg.spawn(() => {
             @proxy.send_tlcp_http_request(
               proxy_addr,
-              {
-                trust_anchors: verified_client.trust_anchors,
-                cipher_suites: [@handshake.EcdheSm4CbcSm3],
-                client_certs: Some(
+              @state.ClientConfig::new(
+                verified_client.trust_anchors,
+                @moontlcp.sm3_hash(
+                  @utf8.encode("demo-mtcp-client-" + idx.to_string()),
+                ),
+              ).with_cipher_suites([@handshake.EcdheSm4CbcSm3]).with_client_certs(Some(
                   (
                     verified_client.sign_cert,
                     pem_pki.client_sign_priv,
                     verified_client.enc_cert,
                     pem_pki.client_enc_priv,
                   ),
-                ),
-                resume_session: None,
-                seed: @moontlcp.sm3_hash(
-                  @utf8.encode("demo-mtcp-client-" + idx.to_string()),
-                ),
-              },
+                )).with_resume_session(None),
               @proxy.build_http_request(
                 "POST",
                 "/api/v1/mtcp/" + idx.to_string(),

@@ -65,7 +65,7 @@ fn write_be32_arr(buf : FixedArray[Byte], off : Int32, v : UInt32) -> Unit {
 
 ///|
 /// Streaming SM3 hash state.
-pub struct Sm3 {
+struct Sm3 {
   state : FixedArray[UInt32]
   block : FixedArray[Byte]
   mut block_len : Int32

@@ -37,35 +37,38 @@ fn adv_setup_established(
   suite : @handshake.CipherSuite,
   seed_tag : Bytes,
 ) -> (@state.ClientConn, @state.ServerConn) raise @state.StateError {
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [suite],
-    client_certs: if suite.is_ecdhe() {
-      Some(
-        (
-          pki.client_sign_cert,
-          pki.client_sign_priv,
-          pki.client_enc_cert,
-          pki.client_enc_priv,
-        ),
-      )
-    } else {
-      None
-    },
-    resume_session: None,
-    seed: adv_concat([b"adv-c-", seed_tag]),
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: suite.is_ecdhe(),
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: adv_concat([b"adv-s-", seed_tag]),
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], adv_concat([b"adv-c-", seed_tag]))
+    .with_cipher_suites([suite])
+    .with_client_certs(
+      if suite.is_ecdhe() {
+        Some(
+          (
+            pki.client_sign_cert(),
+            pki.client_sign_priv(),
+            pki.client_enc_cert(),
+            pki.client_enc_priv(),
+          ),
+        )
+      } else {
+        None
+      },
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      adv_concat([b"adv-s-", seed_tag]),
+    )
+    .with_cipher_suites([suite])
+    .with_require_client_cert(suite.is_ecdhe())
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let mut to_server = client.start_handshake()
   for _i = 0; _i < 8; _i = _i + 1 {
     if to_server.length() > 0 {
@@ -205,10 +208,10 @@ test "adversarial 05: record version downgrade to TLS 1.2 (0x0303) rejected with
   let pki = @x509.generate_test_pki(b"adv-05")
   let server = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-05-s",
     ),
   )
@@ -235,10 +238,10 @@ test "adversarial 06: record version downgrade to TLCP 1.0 (0x0100) rejected wit
   let pki = @x509.generate_test_pki(b"adv-06")
   let server = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-06-s",
     ),
   )
@@ -265,10 +268,10 @@ test "adversarial 07: ClientHello inner version downgrade (0x0303) inside valid 
   let pki = @x509.generate_test_pki(b"adv-07")
   let server = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-07-s",
     ),
   )
@@ -306,25 +309,26 @@ test "adversarial 07: ClientHello inner version downgrade (0x0303) inside valid 
 ///|
 test "adversarial 08: dual-certificate swap attack (enc_cert before sign_cert) rejected" {
   let pki = @x509.generate_test_pki(b"adv-08")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-08-c",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-08-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
   // Misconfigured/malicious server puts enc_cert in sign_cert slot and vice versa
-  let rogue_server = @state.ServerConn::new({
-    sign_cert: pki.server_enc_cert,
-    sign_priv: pki.server_enc_priv,
-    enc_cert: pki.server_sign_cert,
-    enc_priv: pki.server_sign_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-08-s",
-  })
+  let rogue_server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      b"adv-08-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake()
   ignore(rogue_server.feed(ch[:]))
   let s_flight = rogue_server.take_outbound()
@@ -348,24 +352,25 @@ test "adversarial 09: untrusted CA and spoofed-CN rogue CA certificates rejected
   let pki_trusted = @x509.generate_test_pki(b"adv-09-trusted")
   let pki_rogue = @x509.generate_test_pki(b"adv-09-rogue")
   // Part A: Spoofed same-CN rogue CA (signature mismatch -> BadCertificate)
-  let client_a = @state.ClientConn::new({
-    trust_anchors: [pki_trusted.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-09-ca",
-  })
-  let rogue_server_a = @state.ServerConn::new({
-    sign_cert: pki_rogue.server_sign_cert,
-    sign_priv: pki_rogue.server_sign_priv,
-    enc_cert: pki_rogue.server_enc_cert,
-    enc_priv: pki_rogue.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-09-sa",
-  })
+  let client_a = @state.ClientConn::new(
+    @state.ClientConfig::new([pki_trusted.ca_cert()], b"adv-09-ca")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let rogue_server_a = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki_rogue.server_sign_cert(),
+      pki_rogue.server_sign_priv(),
+      pki_rogue.server_enc_cert(),
+      pki_rogue.server_enc_priv(),
+      b"adv-09-sa",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch_a = client_a.start_handshake()
   ignore(rogue_server_a.feed(ch_a[:]))
   let s_flight_a = rogue_server_a.take_outbound()
@@ -383,24 +388,25 @@ test "adversarial 09: untrusted CA and spoofed-CN rogue CA certificates rejected
     @handshake.BadCertificate,
   )
   // Part B: Unknown CA (client has no matching trust anchor -> UnknownCa)
-  let client_b = @state.ClientConn::new({
-    trust_anchors: [],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-09-cb",
-  })
-  let rogue_server_b = @state.ServerConn::new({
-    sign_cert: pki_rogue.server_sign_cert,
-    sign_priv: pki_rogue.server_sign_priv,
-    enc_cert: pki_rogue.server_enc_cert,
-    enc_priv: pki_rogue.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-09-sb",
-  })
+  let client_b = @state.ClientConn::new(
+    @state.ClientConfig::new([], b"adv-09-cb")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let rogue_server_b = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki_rogue.server_sign_cert(),
+      pki_rogue.server_sign_priv(),
+      pki_rogue.server_enc_cert(),
+      pki_rogue.server_enc_priv(),
+      b"adv-09-sb",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch_b = client_b.start_handshake()
   ignore(rogue_server_b.feed(ch_b[:]))
   let s_flight_b = rogue_server_b.take_outbound()
@@ -422,24 +428,25 @@ test "adversarial 09: untrusted CA and spoofed-CN rogue CA certificates rejected
 ///|
 test "adversarial 10: forged ServerKeyExchange ECC signature rejected with DecryptError" {
   let pki = @x509.generate_test_pki(b"adv-10")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-10-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-10-s",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-10-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-10-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake()
   ignore(server.feed(ch[:]))
   let recs = adv_parse_records(server.take_outbound())
@@ -474,31 +481,34 @@ test "adversarial 10: forged ServerKeyExchange ECC signature rejected with Decry
 ///|
 test "adversarial 11: forged ServerKeyExchange ECDHE signature rejected with DecryptError" {
   let pki = @x509.generate_test_pki(b"adv-11")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EcdheSm4GcmSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-11-c")
+    .with_cipher_suites([@handshake.EcdheSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"adv-11-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EcdheSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"adv-11-s",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-11-s",
+    )
+    .with_cipher_suites([@handshake.EcdheSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake()
   ignore(server.feed(ch[:]))
   let recs = adv_parse_records(server.take_outbound())
@@ -544,24 +554,25 @@ test "adversarial 12: tampered client Finished verify_data (via tampered transcr
   // (e.g. changing a non-selected extra cipher suite byte in ClientHello so BOTH sides derive
   // the EXACT SAME master_secret and encryption keys, so Finished decrypts validly with MAC OK,
   // yet transcript hash differs so verify_data FAILS with DecryptError!).
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3, @handshake.EccSm4CbcSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-12-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-12-s",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-12-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3, @handshake.EccSm4CbcSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-12-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   // MITM mutates the second (unselected) cipher suite in ClientHello from 0xE013 to 0xE011!
   // Keys stay identical, but client & server transcripts diverge -> client Finished decrypts cleanly
   // and fails verify_data check with DecryptError!
@@ -587,24 +598,25 @@ test "adversarial 13: tampered server Finished verify_data rejected by client wi
   let pki = @x509.generate_test_pki(b"adv-13")
   let store = @state.SessionStore::new()
   // Establish a real session first
-  let c1 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-13-c1",
-  })
-  let s1 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-13-s1",
-  })
+  let c1 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-13-c1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s1 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-13-s1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   ignore(run_handshake(c1, s1))
   let saved = match c1.export_session() {
     Some(s) => s
@@ -613,24 +625,25 @@ test "adversarial 13: tampered server Finished verify_data rejected by client wi
   // On abbreviated resumption, MITM alters the second (unselected) cipher suite in ClientHello.
   // Both sides derive the exact same KeyBlock from saved master_secret + randoms,
   // so Server Finished decrypts validly with MAC OK, and client catches verify_data mismatch!
-  let c2 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3, @handshake.EccSm4CbcSm3],
-    client_certs: None,
-    resume_session: Some(saved),
-    seed: b"adv-13-c2",
-  })
-  let s2 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-13-s2",
-  })
+  let c2 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-13-c2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3, @handshake.EccSm4CbcSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(saved)),
+  )
+  let s2 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-13-s2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let ch = c2.start_handshake()
   let mitm_ch = adv_flip_byte(ch, ch.length() - 3, 0x02U)
   ignore(s2.feed(mitm_ch[:]))
@@ -671,24 +684,25 @@ test "adversarial 14: encrypted ApplicationData replay attack rejected on both C
 ///|
 test "adversarial 15: skipping ChangeCipherSpec and sending plaintext Finished rejected" {
   let pki = @x509.generate_test_pki(b"adv-15")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-15-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-15-s",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-15-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-15-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   ignore(server.feed(client.start_handshake()[:]))
   ignore(client.feed(server.take_outbound()[:]))
   // recs[0] = ClientKeyExchange, recs[1] = CCS, recs[2] = Finished
@@ -723,10 +737,10 @@ test "adversarial 16: premature ApplicationData before handshake completion reje
   let pki = @x509.generate_test_pki(b"adv-16")
   let server = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-16-s",
     ),
   )
@@ -754,13 +768,12 @@ test "adversarial 16: premature ApplicationData before handshake completion reje
 ///|
 test "adversarial 17: unexpected ChangeCipherSpec injection before ServerHello rejected" {
   let pki = @x509.generate_test_pki(b"adv-17")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-17-c",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-17-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
   ignore(client.start_handshake())
   let early_ccs = @record.encode_record({
     content_type: @record.ChangeCipherSpec,
@@ -787,24 +800,25 @@ test "adversarial 17: unexpected ChangeCipherSpec injection before ServerHello r
 test "adversarial 18: mTLCP missing client certificate rejected by client and empty cert rejected by server" {
   let pki = @x509.generate_test_pki(b"adv-18")
   // Part A: client configured without client_certs fails when server sends CertificateRequest
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-18-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"adv-18-s",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-18-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-18-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake()
   ignore(server.feed(ch[:]))
   let s_flight = server.take_outbound()
@@ -844,31 +858,34 @@ test "adversarial 18: mTLCP missing client certificate rejected by client and em
 ///|
 test "adversarial 19: mTLCP forged client CertificateVerify signature rejected by server" {
   let pki = @x509.generate_test_pki(b"adv-19")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-19-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"adv-19-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"adv-19-s",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-19-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   ignore(server.feed(client.start_handshake()[:]))
   ignore(client.feed(server.take_outbound()[:]))
   // recs[0]=Cert, recs[1]=CKE, recs[2]=CertVerify, recs[3]=CCS, recs[4]=Finished
@@ -904,24 +921,25 @@ test "adversarial 19: mTLCP forged client CertificateVerify signature rejected b
 ///|
 test "adversarial 20: disjoint cipher suite sets fail with HandshakeFailure alert" {
   let pki = @x509.generate_test_pki(b"adv-20")
-  let client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4CbcSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-20-c",
-  })
-  let server = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EcdheSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"adv-20-s",
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-20-c")
+    .with_cipher_suites([@handshake.EccSm4CbcSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-20-s",
+    )
+    .with_cipher_suites([@handshake.EcdheSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake()
   let s_rej = try {
     ignore(server.feed(ch[:]))
@@ -995,10 +1013,10 @@ test "adversarial 22: oversized record header (>18432B) rejected immediately wit
   let pki = @x509.generate_test_pki(b"adv-22")
   let server = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-22-s",
     ),
   )
@@ -1025,10 +1043,10 @@ test "adversarial 23: oversized handshake frame DoS (>64KiB) immediately rejecte
   // Part A: single handshake record whose 4B header claims 65537 (0x010001) bytes
   let server_a = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-23-sa",
     ),
   )
@@ -1054,10 +1072,10 @@ test "adversarial 23: oversized handshake frame DoS (>64KiB) immediately rejecte
   // Part B: multi-record handshake reassembly attempting to accumulate > 65540 bytes
   let server_b = @state.ServerConn::new(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"adv-23-sb",
     ),
   )
@@ -1112,48 +1130,50 @@ test "adversarial 24: trailing bytes injected after Finished in same record reje
   ignore(s1.feed(app_w0[:]))
   ignore(s1.feed(app_w1[:]))
   // 2. Populate SessionStore with a fresh full handshake
-  let c_seed = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-24-c1",
-  })
-  let s_seed = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-24-s1",
-  })
+  let c_seed = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-24-c1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s_seed = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-24-s1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   ignore(run_handshake(c_seed, s_seed))
   let saved = match c_seed.export_session() {
     Some(s) => s
     None => abort("expected saved session")
   }
   // 3. Start resumed handshake and craft ClientFinished + 1 trailing byte in the SAME encrypted record
-  let c2 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some(saved),
-    seed: b"adv-24-c2",
-  })
-  let s2 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-24-s2",
-  })
+  let c2 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-24-c2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(saved)),
+  )
+  let s2 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-24-s2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let ch_wire = c2.start_handshake()
   let (ch_rec, _) = @record.decode_record(ch_wire[:])
   let (_, ch_body, _) = @handshake.decode_handshake_frame(ch_rec.payload[:])
@@ -1173,14 +1193,14 @@ test "adversarial 24: trailing bytes injected after Finished in same record reje
     _ => abort("expected ServerHello")
   }
   let kb = @handshake.derive_key_block(
-    saved.master_secret,
+    saved.master_secret(),
     sr,
     cr,
     @handshake.EccSm4GcmSm3,
   )
   let s_read = @record.RecordLayer::new()
   s_read.set_cipher(
-    @record.CipherState::new_gcm(kb.server_write_key, kb.server_write_iv),
+    @record.CipherState::new_gcm(kb.server_write_key(), kb.server_write_iv()),
   )
   let s_fin_raw = s_read.open(s_recs[2])
   let tr = @handshake.Transcript::new()
@@ -1188,7 +1208,7 @@ test "adversarial 24: trailing bytes injected after Finished in same record reje
   tr.update(s_recs[0].payload)
   tr.update(s_fin_raw)
   let c_vd = @handshake.compute_verify_data(
-    saved.master_secret,
+    saved.master_secret(),
     true,
     tr.hash(),
   )
@@ -1204,7 +1224,7 @@ test "adversarial 24: trailing bytes injected after Finished in same record reje
   })
   let c_write = @record.RecordLayer::new()
   c_write.set_cipher(
-    @record.CipherState::new_gcm(kb.client_write_key, kb.client_write_iv),
+    @record.CipherState::new_gcm(kb.client_write_key(), kb.client_write_iv()),
   )
   let poisoned_fin_rec = c_write.seal(
     @record.Handshake,
@@ -1228,48 +1248,50 @@ test "adversarial 25: non-mTLCP session cannot bypass mTLCP server and invalid R
   let pki = @x509.generate_test_pki(b"adv-25")
   let shared_store = @state.SessionStore::new()
   // Part A: Client completes a 1-way (no client cert) handshake into shared_store
-  let c_oneway = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-25-c1",
-  })
-  let s_oneway = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(shared_store),
-    seed: b"adv-25-s1",
-  })
+  let c_oneway = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-c1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s_oneway = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-25-s1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(shared_store)),
+  )
   ignore(run_handshake(c_oneway, s_oneway))
   let unauth_session = match c_oneway.export_session() {
     Some(s) => s
     None => abort("expected session")
   }
   // Attempt to resume unauth_session against an mTLCP server (require_client_cert = true)
-  let c_escalate = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some(unauth_session),
-    seed: b"adv-25-c2",
-  })
-  let s_mtlcp = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: Some(shared_store),
-    seed: b"adv-25-s2",
-  })
+  let c_escalate = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-c2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(unauth_session)),
+  )
+  let s_mtlcp = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-25-s2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(Some(shared_store)),
+  )
   let esc_blocked = try {
     ignore(run_handshake(c_escalate, s_mtlcp))
     false
@@ -1281,78 +1303,87 @@ test "adversarial 25: non-mTLCP session cannot bypass mTLCP server and invalid R
   assert_true(!s_mtlcp.is_resumed())
   assert_true(!s_mtlcp.is_established())
   // Part B: Genuine mTLCP session CAN resume and restores server.peer_certs()
-  let c_m1 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let c_m1 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-cm1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: None,
-    seed: b"adv-25-cm1",
-  })
-  let s_m1 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: Some(shared_store),
-    seed: b"adv-25-sm1",
-  })
+    )
+    .with_resume_session(None),
+  )
+  let s_m1 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-25-sm1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(Some(shared_store)),
+  )
   ignore(run_handshake(c_m1, s_m1))
   let mtlcp_session = match c_m1.export_session() {
     Some(s) => s
     None => abort("expected mTLCP session")
   }
-  let c_m2 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: Some(
-      (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+  let c_m2 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-cm2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
       ),
-    ),
-    resume_session: Some(mtlcp_session),
-    seed: b"adv-25-cm2",
-  })
-  let s_m2 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: true,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: Some(shared_store),
-    seed: b"adv-25-sm2",
-  })
+    )
+    .with_resume_session(Some(mtlcp_session)),
+  )
+  let s_m2 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-25-sm2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(Some(shared_store)),
+  )
   ignore(run_handshake(c_m2, s_m2))
   assert_true(c_m2.is_resumed() && s_m2.is_resumed())
   assert_true(s_m2.peer_certs() is Some(_))
   assert_true(c_m2.peer_certs() is Some(_))
   // Part C: Invalid ResumedSession (bad master_secret or session_id > 32B) rejected
-  let bad_ms_client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some({
-      session_id: Bytes::make(16, b'\x01'),
-      cipher_suite: @handshake.EccSm4GcmSm3,
-      master_secret: Bytes::make(16, b'\x02'),
-      peer_certs: None,
-    }),
-    seed: b"adv-25-bad1",
-  })
+  let bad_ms_client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-bad1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(
+      Some(
+        @state.ResumedSession::new(
+          Bytes::make(16, b'\x01'),
+          @handshake.EccSm4GcmSm3,
+          Bytes::make(16, b'\x02'),
+          None,
+        ),
+      ),
+    ),
+  )
   let bad_ms_rej = try {
     ignore(bad_ms_client.start_handshake())
     false
@@ -1361,18 +1392,21 @@ test "adversarial 25: non-mTLCP session cannot bypass mTLCP server and invalid R
     _ => false
   }
   assert_true(bad_ms_rej)
-  let bad_sid_client = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some({
-      session_id: Bytes::make(33, b'\x01'),
-      cipher_suite: @handshake.EccSm4GcmSm3,
-      master_secret: Bytes::make(48, b'\x02'),
-      peer_certs: None,
-    }),
-    seed: b"adv-25-bad2",
-  })
+  let bad_sid_client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-25-bad2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(
+      Some(
+        @state.ResumedSession::new(
+          Bytes::make(33, b'\x01'),
+          @handshake.EccSm4GcmSm3,
+          Bytes::make(48, b'\x02'),
+          None,
+        ),
+      ),
+    ),
+  )
   let bad_sid_rej = try {
     ignore(bad_sid_client.start_handshake())
     false
@@ -1388,47 +1422,49 @@ test "adversarial 26: ApplicationData sent after peer CloseNotify rejected with 
   let pki = @x509.generate_test_pki(b"adv-26")
   let store = @state.SessionStore::new()
   // Establish a resumed session so we can craft a validly encrypted ApplicationData record after CloseNotify
-  let c1 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-26-c1",
-  })
-  let s1 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-26-s1",
-  })
+  let c1 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-26-c1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s1 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-26-s1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   ignore(run_handshake(c1, s1))
   let saved = match c1.export_session() {
     Some(s) => s
     None => abort("expected session")
   }
-  let c2 = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: Some(saved),
-    seed: b"adv-26-c2",
-  })
-  let s2 = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"adv-26-s2",
-  })
+  let c2 = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-26-c2")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(Some(saved)),
+  )
+  let s2 = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-26-s2",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let ch_wire = c2.start_handshake()
   let (ch_rec, _) = @record.decode_record(ch_wire[:])
   let (_, ch_body, _) = @handshake.decode_handshake_frame(ch_rec.payload[:])
@@ -1454,14 +1490,14 @@ test "adversarial 26: ApplicationData sent after peer CloseNotify rejected with 
   assert_eq(s2.feed(close_wire[:]), [@state.PeerClosed])
   // Now craft a validly encrypted ApplicationData record at seq=2 after CloseNotify
   let kb = @handshake.derive_key_block(
-    saved.master_secret,
+    saved.master_secret(),
     sr,
     cr,
     @handshake.EccSm4GcmSm3,
   )
   let forge_layer = @record.RecordLayer::new()
   forge_layer.set_cipher(
-    @record.CipherState::new_gcm(kb.client_write_key, kb.client_write_iv),
+    @record.CipherState::new_gcm(kb.client_write_key(), kb.client_write_iv()),
   )
   // Advance forge_layer seq 0 -> 1 -> 2 to match server's expected next seq
   ignore(
@@ -1498,13 +1534,12 @@ test "adversarial 26: ApplicationData sent after peer CloseNotify rejected with 
 test "adversarial 27: empty PRNG seed fails closed on both client and server" {
   let pki = @x509.generate_test_pki(b"adv-27")
   // Client with empty seed fails closed on start_handshake
-  let c_bad = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"",
-  })
+  let c_bad = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
   let c_rejected = try {
     ignore(c_bad.start_handshake())
     false
@@ -1516,24 +1551,25 @@ test "adversarial 27: empty PRNG seed fails closed on both client and server" {
   assert_true(c_bad.is_failed())
 
   // Server with empty seed fails closed on feed with InternalError Fatal Alert
-  let c_good = @state.ClientConn::new({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"adv-27-valid-client-seed",
-  })
-  let s_bad = @state.ServerConn::new({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"",
-  })
+  let c_good = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-27-valid-client-seed")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s_bad = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let ch = c_good.start_handshake()
   let s_rejected = try {
     ignore(s_bad.feed(ch[:]))

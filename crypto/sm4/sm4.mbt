@@ -222,7 +222,7 @@ pub suberror Sm4Error {
 
 ///|
 /// Expanded SM4 round keys (32 rounds).
-pub struct Sm4Key {
+struct Sm4Key {
   rk : FixedArray[UInt32]
 }
 

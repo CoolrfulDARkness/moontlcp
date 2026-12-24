@@ -16,7 +16,7 @@ enum ServerState {
 
 ///|
 /// Sans-I/O TLCP 1.1 server connection.
-pub struct ServerConn {
+struct ServerConn {
   config : ServerConfig
   prng : Prng
   mut state : ServerState

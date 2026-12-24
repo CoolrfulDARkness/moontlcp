@@ -16,7 +16,7 @@ flowchart TD
         ROOT["moontlcp (TLCP facade)"]
         SM9ROOT["sm9 (SM9 IBC facade)"]
         CMD["cmd/main (6-Stage Live CLI)"]
-        BENCH["bench (23 Unified Benches)"]
+        BENCH["bench (28 Unified Benches)"]
         HARNESS["harness (OpenSSL 3.5.6 + Tongsuo TLCP Interop)"]
     end
 
@@ -94,11 +94,13 @@ flowchart TD
 
 每个子包均通过 `moon info` 生成 `pkg.generated.mbti` 固化对外 API 契约，CI 通过 `git diff --exit-code -- '*.mbti'` 防止意外破坏公共接口：
 
+> **P0-1 封装边界**：`Sm4Key`、`Sm3`、`KeyBlock`、`Transcript`、`RecordLayer`、`ClientConn`、`ServerConn`、`SessionStore`、`ResumedSession`、`ClientConfig`、`ServerConfig`、`TestPki` 等敏感状态类型均为抽象 `struct`，字段不对外可读；外部消费端通过只读访问器或 `with_*` 构造器使用，无法直接构造或篡改内部密钥/会话状态。
+
 | 包路径 | 内部依赖 | 核心公开类型与函数（见各自 `pkg.generated.mbti`） | 封装边界 |
 | :--- | :--- | :--- | :--- |
 | `crypto/ct` | 无 | `ct_eq`、`ct_eq_view`、`ct_is_zero_u32`、`ct_eq_u32`、`ct_lt_u32`、`ct_select_u32`、`ct_select_byte`、`zeroize` | 零依赖，供全库恒定时间原语复用 |
 | `crypto/sm3` | 无 | `Sm3`（`new`/`reset`/`update`/`update_view`/`update_byte`/`clone`/`finalize`）、`sm3`、`sm3_view`、`hmac_sm3`、`hmac_sm3_parts`、`tlcp_prf`、`kdf_sm3` | 流式 `clone()` 支撑 Transcript 与 SM9 `Hv`/`KDF` 无损复用 |
-| `crypto/sm4` | `crypto/ct` | `Sm4Key`（`new`/`encrypt_block`/`decrypt_block`/`ecb_encrypt_pkcs7`/`ecb_decrypt_pkcs7`/`cbc_*`/`ctr_crypt`/`gcm_encrypt`/`gcm_decrypt`）、`Sm4Error` | 原始轮密钥隐藏于 `Sm4Key`，PKCS#7 与 GCM 鉴权全路径恒定时间 |
+| `crypto/sm4` | `crypto/ct` | `Sm4Key`（`new`/`encrypt_block`/`decrypt_block`/`ecb_encrypt_pkcs7`/`ecb_decrypt_pkcs7`/`cbc_*`/`ctr_crypt`/`gcm_encrypt`/`gcm_decrypt`）、`Sm4Error` | 原始轮密钥隐藏于抽象 `Sm4Key`（字段不对外可读），PKCS#7 与 GCM 鉴权全路径恒定时间 |
 | `crypto/sm2` | `crypto/ct`, `crypto/sm3` | `PrivateKey`、`PublicKey`、`KeyExchangeResult`、`Sm2Error`、`DEFAULT_SM2_ID`、`compute_za`、`sign_*`/`verify_*`、`key_exchange_*`、`encrypt_*`/`decrypt_*` | 内部大整数与点坐标私有，构造入口强制曲线与范围校验 |
 | `sm9/hash` | `crypto/ct`, `crypto/sm3` | `Sm3`、`hash`、`hash_hex`、`kdf`、`mac`、`hv_bytes`、`h1_hash40`、`h2_hash40`、`h1`、`h2`、`ct_eq_bytes`、`bytes_to_hex`、`hex_to_bytes` | 纯 SM9 辅助函数薄适配层，零重复 SM3 压缩实现 |
 | `sm9/field` | 无 | `U256`、`Fp`、`Fn`、`Fp2`、`Fp6`、`Fp12`、`modulus_p`、`order_n`、`ct_mask` | BN256 256-bit Montgomery 算术与 12 次扩域塔 |

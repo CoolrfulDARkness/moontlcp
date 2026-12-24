@@ -151,8 +151,8 @@ test "SM2 key exchange (GB/T 32918.3)" (b : @bench.T) {
 ///|
 test "X.509 SM2 cert parse + verify" (b : @bench.T) {
   let pki = @x509.generate_test_pki(b"bench-pki-seed")
-  let sign_der = pki.server_sign_cert.raw_der
-  let ca_cert = pki.ca_cert
+  let sign_der = pki.server_sign_cert().raw_der
+  let ca_cert = pki.ca_cert()
   b.bench(fn() {
     let cert = try! @x509.Certificate::from_der(sign_der)
     try! cert.verify_issued_by(ca_cert)

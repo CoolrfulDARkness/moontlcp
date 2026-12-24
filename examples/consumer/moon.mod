@@ -3,7 +3,7 @@ name = "moontlcp-consumer-smoke"
 version = "0.1.0"
 
 import {
-  "CoolrfulDARkness/moontlcp@0.4.1",
+  "CoolrfulDARkness/moontlcp@0.5.0",
 }
 
 preferred_target = "wasm"

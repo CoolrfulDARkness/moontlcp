@@ -18,7 +18,7 @@ enum ClientState {
 
 ///|
 /// Sans-I/O TLCP 1.1 client connection.
-pub struct ClientConn {
+struct ClientConn {
   config : ClientConfig
   prng : Prng
   mut state : ClientState

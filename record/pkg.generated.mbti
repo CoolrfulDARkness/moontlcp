@@ -72,10 +72,7 @@ pub(all) struct RawRecord {
   payload : Bytes
 }
 
-pub struct RecordLayer {
-  mut cipher : CipherState
-  mut seq : UInt64
-}
+type RecordLayer
 pub fn RecordLayer::new() -> Self
 pub fn RecordLayer::open(Self, RawRecord) -> Bytes raise RecordError
 pub fn RecordLayer::seal(Self, ContentType, Bytes, Bytes) -> Bytes raise RecordError

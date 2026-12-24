@@ -3,7 +3,7 @@
 **纯 MoonBit 源码、零 C/FFI 绑定、类型安全的国密全栈安全基础设施：TLCP 1.1 双证书传输层协议（PKI） + SM9 BN256 标识密码全套算法（IBC），共享统一 SM3 / SM4 / CT 密码核心**
 
 > 遵循 **GM/T 0024-2014 / GB/T 38636-2020（TLCP 1.1）**、**GB/T 38635-2020 / GM/T 0044-2016（SM9 Part 1–5）**、**GM/T 0015-2023**、**GB/T 32905-2016（SM3）**、**GB/T 32907-2016（SM4）**、**GB/T 32918-2016（SM2）** 与 **RFC 8998（SM4-GCM）**。  
-> 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**195 项核心全量测试零警告通过**，并通过 **Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向实时 TCP TLCP 1.1 互操作（8/8，覆盖 ECC + ECDHE mTLS 与长连接/多连接压测）**、**OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，8/8 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
+> 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**200 项核心全量测试零警告通过**，并通过 **Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向实时 TCP TLCP 1.1 互操作（8/8，覆盖 ECC + ECDHE mTLS 与长连接/多连接压测）**、**OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，8/8 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
 
 - **在线零安装交互实验室（GitHub Pages）**：<https://coolrfuldarkness.github.io/moontlcp/>（浏览器内实时运行纯 MoonBit 编译的 TLCP 1.1 双证书握手显微镜、红队篡改攻防、Session ID 带宽对比与 SM9 邮箱即公钥交互台）
 - **mooncakes.io 安装**：
@@ -73,7 +73,7 @@ moon run --target wasm cmd/main
 5. TLCP 实时安全对抗演练（GCM Tag 翻转 → `BadRecordMac` + Fatal Alert；TLS 1.2 `0x0303` 降级 → `ProtocolVersion` + Fatal Alert）；
 6. **GB/T 38635-2020 SM9 BN256 IBC 全流程实景演练**（基于共享 SM3/SM4/CT 核心：KGC 密钥派生 + 双线性对 + SM9 签验与篡改拦截 + KEM/PKE `KdfXor` & `Sm4EcbPkcs7` 加解密 + SM9 密钥交换双向确认）。
 
-### 5. 运行全量三端测试（195/195 通过，0 警告）与外部消费端验证
+### 5. 运行全量三端测试（200/200 通过，0 警告）与外部消费端验证
 ```bash
 moon test --target wasm -d
 moon test --target js -d
@@ -145,35 +145,40 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 ## 跨后端实测性能基准（`moon bench`）
 
-以下为本机（Windows AMD64，MoonBit `0.1.20261218` / `moonc v1.0.0-rc3`，MSVC Build Tools 2022）**28 项统一基准**（19 项 TLCP + 9 项 SM9 BN256）实测结果（可通过 `moon bench --release --target wasm bench` / `moon bench --release --target native bench` 复现；**v0.5.0 新增 8/16-block 并行 bit-sliced SM4 路径，SM4-ECB/CTR/CBC 解密/GCM 与 `.wasm` 尺寸前后对比详见 [`docs/BENCHMARK_COMPARISON.md`](docs/BENCHMARK_COMPARISON.md)**）：
+以下为本机（Windows AMD64，MoonBit `0.1.20261218` / `moonc v1.0.0-rc3`，MSVC Build Tools 2022）**28 项统一基准**（19 项 TLCP + 9 项 SM9 BN256）在 2026-12-25 的 **3 次独立运行均值 ± 标准差**（每次 `moon bench` 10 组采样；可通过 `moon bench --release --target wasm -p bench` / `moon bench --release --target native -p bench` 复现；**v0.5.0 新增 8/16-block 并行 bit-sliced SM4 路径，SM4-ECB/CTR/CBC 解密/GCM 与 `.wasm` 尺寸前后对比、原始输出摘要详见 [`docs/BENCHMARK_COMPARISON.md`](docs/BENCHMARK_COMPARISON.md) 与 [`docs/BENCHMARK_RAW_RC3.md`](docs/BENCHMARK_RAW_RC3.md)**）：
 
-> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；若与本文档记录的 `0.1.20261119` 不一致，会输出 `::warning::` 提示（不阻断构建）。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以"记录 + 漂移警告"代替硬性钉版。 截至 2026-11-30，CI 实际安装到的是 `moon 0.1.20261126`（`moonc v1.0.0-rc1`）——比记录版本更新；在该版本下 `moon fmt --check`、`.mbti` 契约校验、`moon check -d`、三端各 175 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对全部通过，说明本项目对新版工具链前向兼容。 截至 2026-12-21，CI 实际安装到的是 `moon 0.1.20261207`（`moonc v1.0.0-rc2`）：`web_api/moon.pkg` 与 `harness/tongsuo_bridge/moon.pkg` 均按新版规范显式声明 `pkgtype(kind: "foreign_library")`，仓库 `NOTICE` 的 verbatim 块已同步刷新为该版本捆绑 moonbitlang/core 的 NOTICE（新增 `async/websocket/utf8_dfa.mbt` 的 UTF-8 DFA Zlib 署名，段落空行逐字对齐），新版下 `moon fmt --check`、`moon check -d`、三端全量测试（v0.4.1 为 181 项）、OpenSSL 8/8 双向对拍、Tongsuo 8.4.0 4/4 实时 TCP 互操作与 NOTICE 逐字比对全部通过。
+> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；当前记录基准为 `0.1.20261218`（`moonc v1.0.0-rc3+59b6157b9`），CI 校验实际版本包含该字符串，不一致时输出 `::warning::` 提示（不阻断构建）。README 文本不参与该检查。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以“记录 + 漂移警告”代替硬性钉版。2026-12-25 在 RC3 工具链下复测：`moon fmt --check`、`moon check -d`、三端各 200 项测试、OpenSSL 8/8 双向对拍、Tongsuo 8.4.0 8/8 实时 TCP 互操作与 NOTICE 逐字比对全部通过。
 
-| 基准项 | Wasm (`mean ± σ`) | Native MSVC (`mean ± σ`) |
+| 基准项 | Wasm (`mean ± σ`, 3 runs) | Native MSVC (`mean ± σ`, 3 runs) |
 | :--- | ---: | ---: |
-| SM3 1KB | 42.96 µs ± 199.04 ns | **13.85 µs ± 274.92 ns** |
-| SM3 16KB | 646.29 µs ± 4.43 µs | **137.80 µs ± 1.20 µs** |
-| SM4-CBC encrypt 1KB | **187.89 µs ± 2.33 µs** (42.0× vs v0.3.5) | **163.88 µs ± 2.38 µs** (26.8× vs v0.3.5) |
-| SM4-CBC encrypt 16KB | **3.00 ms ± 49.28 µs** (41.0× vs v0.3.5) | **2.60 ms ± 31.20 µs** (26.7× vs v0.3.5) |
-| SM4-GCM encrypt 1KB | **305.23 µs ± 4.17 µs** (26.3× vs v0.3.5) | **247.85 µs ± 3.44 µs** (18.4× vs v0.3.5) |
-| SM4-GCM encrypt 16KB | **4.58 ms ± 64.58 µs** (27.6× vs v0.3.5) | **3.78 ms ± 48.77 µs** (18.7× vs v0.3.5) |
-| SM2 Sign DER | 9.73 ms ± 52.99 µs | **9.49 ms ± 25.24 µs** |
-| SM2 Verify DER | 15.50 ms ± 157.06 µs | **15.08 ms ± 50.67 µs** |
-| SM2 ASN.1 Encrypt 48B | 18.56 ms ± 258.07 µs | **18.40 ms ± 83.98 µs** |
-| SM2 ASN.1 Decrypt 48B | 8.93 ms ± 77.61 µs | **9.30 ms ± 56.47 µs** |
-| SM2 Key Exchange (GB/T 32918.3) | 19.06 ms ± 158.92 µs | **19.96 ms ± 193.56 µs** |
-| X.509 SM2 Cert Parse + Verify | 15.77 ms ± 80.74 µs | **15.28 ms ± 291.76 µs** |
-| RecordLayer SM4-CBC-SM3 `seal+open` 1KB | **842.93 µs ± 21.05 µs** (19.9× vs v0.3.5) | **550.62 µs ± 8.21 µs** (16.9× vs v0.3.5) |
-| RecordLayer SM4-GCM `seal+open` 1KB | **639.20 µs ± 6.44 µs** (25.7× vs v0.3.5) | **528.66 µs ± 6.86 µs** (17.4× vs v0.3.5) |
-| SM9 BN256 R-ate Pairing `e(P2, P1)` | **61.44 ms ± 354.94 µs** | 103.23 ms ± 1.03 ms |
-| SM9 G1 Scalar Mul | **12.76 ms ± 229.77 µs** | 21.78 ms ± 70.19 µs |
-| SM9 G2 Scalar Mul | **35.83 ms ± 596.40 µs** | 59.64 ms ± 270.01 µs |
-| SM9 Sign (GB/T 38635.2) | **196.08 ms ± 1.52 ms** | 326.18 ms ± 2.42 ms |
-| SM9 Verify (GB/T 38635.2) | **277.46 ms ± 1.25 ms** | 468.93 ms ± 2.58 ms |
-| SM9 Key Exchange Roundtrip (GB/T 38635.3) | **654.86 ms ± 8.26 ms** | 1.09 s ± 16.01 ms |
-| SM9 KEM Encap+Decap (GB/T 38635.4) | **270.61 ms ± 2.27 ms** | 457.25 ms ± 5.42 ms |
-| SM9 PKE KDF-XOR Encrypt+Decrypt | **270.88 ms ± 1.20 ms** | 449.09 ms ± 6.91 ms |
-| SM9 PKE SM4-ECB-PKCS#7 Encrypt+Decrypt | **282.15 ms ± 3.03 ms** | 459.51 ms ± 1.99 ms |
+| SM3 1KB | 17.33 µs ± 0.18 µs | 11.81 µs ± 0.04 µs |
+| SM3 16KB | 254.14 µs ± 1.87 µs | 175.98 µs ± 0.21 µs |
+| SM4-ECB encrypt 1KB | 29.98 µs ± 0.29 µs | 17.97 µs ± 0.16 µs |
+| SM4-ECB encrypt 16KB | 464.37 µs ± 2.84 µs | 277.04 µs ± 2.41 µs |
+| SM4-CTR encrypt 1KB | 33.43 µs ± 0.19 µs | 19.40 µs ± 0.18 µs |
+| SM4-CTR encrypt 16KB | 528.81 µs ± 7.28 µs | 304.94 µs ± 1.19 µs |
+| SM4-CBC encrypt 1KB | 49.58 µs ± 0.18 µs | 50.57 µs ± 0.20 µs |
+| SM4-CBC encrypt 16KB | 777.02 µs ± 2.03 µs | 793.78 µs ± 3.89 µs |
+| SM4-CBC decrypt 16KB | 525.79 µs ± 4.85 µs | 308.68 µs ± 0.96 µs |
+| SM4-GCM encrypt 1KB | 54.10 µs ± 0.36 µs | 38.34 µs ± 0.16 µs |
+| SM4-GCM encrypt 16KB | 801.33 µs ± 6.12 µs | 570.60 µs ± 0.85 µs |
+| SM2 Sign DER | 11.137 ms ± 0.103 ms | 11.713 ms ± 0.099 ms |
+| SM2 Verify DER | 18.433 ms ± 0.159 ms | 17.967 ms ± 0.072 ms |
+| SM2 ASN.1 Encrypt 48B | 22.677 ms ± 0.433 ms | 22.723 ms ± 0.081 ms |
+| SM2 ASN.1 Decrypt 48B | 11.363 ms ± 0.055 ms | 11.360 ms ± 0.135 ms |
+| SM2 Key Exchange (GB/T 32918.3) | 23.263 ms ± 0.100 ms | 23.703 ms ± 0.060 ms |
+| X.509 SM2 Cert Parse + Verify | 23.907 ms ± 8.386 ms | 19.630 ms ± 1.377 ms |
+| RecordLayer SM4-CBC-SM3 `seal+open` 1KB | 156.99 µs ± 1.13 µs | 137.06 µs ± 32.52 µs |
+| RecordLayer SM4-GCM `seal+open` 1KB | 118.81 µs ± 3.74 µs | 121.68 µs ± 70.54 µs |
+| SM9 BN256 R-ate Pairing `e(P2, P1)` | 82.727 ms ± 8.383 ms | 146.833 ms ± 77.305 ms |
+| SM9 G1 Scalar Mul | 16.260 ms ± 0.520 ms | 23.100 ms ± 1.501 ms |
+| SM9 G2 Scalar Mul | 52.883 ms ± 16.807 ms | 64.023 ms ± 8.473 ms |
+| SM9 Sign (GB/T 38635.2) | 251.547 ms ± 15.843 ms | 322.110 ms ± 3.727 ms |
+| SM9 Verify (GB/T 38635.2) | 394.693 ms ± 87.277 ms | 482.010 ms ± 31.292 ms |
+| SM9 Key Exchange Roundtrip (GB/T 38635.3) | 906.590 ms ± 167.500 ms | 1.113 s ± 0.051 s |
+| SM9 KEM Encap+Decap (GB/T 38635.4) | 372.100 ms ± 60.916 ms | 449.570 ms ± 4.523 ms |
+| SM9 PKE KDF-XOR Encrypt+Decrypt | 353.787 ms ± 7.644 ms | 449.240 ms ± 2.570 ms |
+| SM9 PKE SM4-ECB-PKCS#7 Encrypt+Decrypt | 392.853 ms ± 47.641 ms | 454.513 ms ± 12.067 ms |
 
 > **v0.4.0 零查表 bit-sliced SM4 S-box 实测加速（2026-12-21，同机同工具链 `moon 0.1.20261119`，`--release` 前后连续实测）**：将 v0.3.5 的 256 项掩码全扫描升级为基于双侧对称仿射 $S(x) = A(\text{Inv}_{0x1F5}(A(x) \oplus \text{0xD3})) \oplus \text{0xD3}$ 与 Canright 正规基塔域 $\text{GF}(((2^2)^2)^2)$ 的 **4-lane SWAR bit-sliced 零查表电路** 后，Wasm 侧 SM4-CBC 1KB `7.89 ms → 187.89 µs`（**42.0×**）、16KB `123.11 ms → 3.00 ms`（**41.0×**）、SM4-GCM 1KB `8.02 ms → 305.23 µs`（**26.3×**）、RecordLayer CBC/GCM 1KB `19.9–25.7×`；Native MSVC 侧 SM4-CBC 1KB `4.39 ms → 163.88 µs`（**26.8×**）、SM4-GCM 1KB `4.56 ms → 247.85 µs`（**18.4×**）、RecordLayer CBC/GCM 1KB `16.9–17.4×`；且 release `cmd/main/main.wasm` 由 `223,073 B` 缩小至 **`221,910 B`（-1,163 B）**，生产源码彻底消除全部 S-box 查找表。完整对照见 [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md) §3.3。
 
@@ -241,7 +246,7 @@ moontlcp/
 - **人工负责的环节**：协议与密码学设计取舍、算法实现与字节级对齐、标准条款解释、安全审计与缺陷定级，以及全部结论的最终确认。
 - **核验方式（均可用仓库内证据复现）**：
   1. 所有密码学实现对国标 / RFC 官方向量逐字节对拍（GB/T 32905、GB/T 32907、GB/T 32918.2–4、GB/T 38635 附录 A、RFC 8998 A.1），用例见各包 `*_test.mbt`，缺陷与修复过程记录于 [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)；
-  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **195 项全部通过**（`-d` 表示警告即失败；含零查表 bit-sliced SM4 S-box 256 值 × 4 通道等价性、`0..=257` 非对齐长度四模式差量对拍、RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与 `harness/tongsuo_bridge` 单端点回环测试）；
+  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **200 项全部通过**（`-d` 表示警告即失败；含零查表 bit-sliced SM4 S-box 256 值 × 4 通道等价性、`0..=257` 非对齐长度四模式差量对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍、RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与 `harness/tongsuo_bridge` 单端点回环测试）；
   3. 静态门禁：`moon fmt --check`、`moon check -d`，以及 `moon info` 生成 `.mbti` 后 `git diff --exit-code -- '*.mbti'` 的接口契约校验；
   4. 独立实现交叉验证：`python harness/interop_openssl.py`（OpenSSL 3.5.6 双向 8/8 字节级对拍）与 `python harness/interop_tongsuo.py`（Linux CI Tongsuo 8.4.0 `enable-ntls` 双向 8/8 实时 TCP TLCP 1.1 握手 + ECDHE mTLS 长连接/多连接压测），均不依赖本项目自身实现。
 

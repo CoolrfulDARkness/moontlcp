@@ -14,7 +14,7 @@ pub(all) struct CertSpec {
 }
 
 ///|
-pub struct TestPki {
+struct TestPki {
   ca_priv : @sm2.PrivateKey
   ca_cert : Certificate
   server_sign_priv : @sm2.PrivateKey
@@ -25,6 +25,66 @@ pub struct TestPki {
   client_sign_cert : Certificate
   client_enc_priv : @sm2.PrivateKey
   client_enc_cert : Certificate
+}
+
+///|
+/// Returns the test Root CA private key.
+pub fn TestPki::ca_priv(self : TestPki) -> @sm2.PrivateKey {
+  self.ca_priv
+}
+
+///|
+/// Returns the test Root CA certificate.
+pub fn TestPki::ca_cert(self : TestPki) -> Certificate {
+  self.ca_cert
+}
+
+///|
+/// Returns the test server signing private key.
+pub fn TestPki::server_sign_priv(self : TestPki) -> @sm2.PrivateKey {
+  self.server_sign_priv
+}
+
+///|
+/// Returns the test server signing certificate.
+pub fn TestPki::server_sign_cert(self : TestPki) -> Certificate {
+  self.server_sign_cert
+}
+
+///|
+/// Returns the test server encryption private key.
+pub fn TestPki::server_enc_priv(self : TestPki) -> @sm2.PrivateKey {
+  self.server_enc_priv
+}
+
+///|
+/// Returns the test server encryption certificate.
+pub fn TestPki::server_enc_cert(self : TestPki) -> Certificate {
+  self.server_enc_cert
+}
+
+///|
+/// Returns the test client signing private key.
+pub fn TestPki::client_sign_priv(self : TestPki) -> @sm2.PrivateKey {
+  self.client_sign_priv
+}
+
+///|
+/// Returns the test client signing certificate.
+pub fn TestPki::client_sign_cert(self : TestPki) -> Certificate {
+  self.client_sign_cert
+}
+
+///|
+/// Returns the test client encryption private key.
+pub fn TestPki::client_enc_priv(self : TestPki) -> @sm2.PrivateKey {
+  self.client_enc_priv
+}
+
+///|
+/// Returns the test client encryption certificate.
+pub fn TestPki::client_enc_cert(self : TestPki) -> Certificate {
+  self.client_enc_cert
 }
 
 ///|

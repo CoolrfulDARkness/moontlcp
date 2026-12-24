@@ -263,52 +263,52 @@ fn demo_x509_dual_pki(pki : @x509.TestPki) -> Unit {
   )
   println(
     "  Root CA      : CN=" +
-    pki.ca_cert.subject_cn +
+    pki.ca_cert().subject_cn +
     " | isCA=true | KU=[" +
-    format_ku(pki.ca_cert.key_usage) +
+    format_ku(pki.ca_cert().key_usage) +
     "]",
   )
   println(
     "  Server Sign  : CN=" +
-    pki.server_sign_cert.subject_cn +
+    pki.server_sign_cert().subject_cn +
     " | DER=" +
-    pki.server_sign_cert.raw_der.length().to_string() +
+    pki.server_sign_cert().raw_der.length().to_string() +
     "B | KU=[" +
-    format_ku(pki.server_sign_cert.key_usage) +
+    format_ku(pki.server_sign_cert().key_usage) +
     "]",
   )
   println(
     "  Server Enc   : CN=" +
-    pki.server_enc_cert.subject_cn +
+    pki.server_enc_cert().subject_cn +
     " | DER=" +
-    pki.server_enc_cert.raw_der.length().to_string() +
+    pki.server_enc_cert().raw_der.length().to_string() +
     "B | KU=[" +
-    format_ku(pki.server_enc_cert.key_usage) +
+    format_ku(pki.server_enc_cert().key_usage) +
     "]",
   )
   println(
     "  Client Sign  : CN=" +
-    pki.client_sign_cert.subject_cn +
+    pki.client_sign_cert().subject_cn +
     " | DER=" +
-    pki.client_sign_cert.raw_der.length().to_string() +
+    pki.client_sign_cert().raw_der.length().to_string() +
     "B | KU=[" +
-    format_ku(pki.client_sign_cert.key_usage) +
+    format_ku(pki.client_sign_cert().key_usage) +
     "]",
   )
   println(
     "  Client Enc   : CN=" +
-    pki.client_enc_cert.subject_cn +
+    pki.client_enc_cert().subject_cn +
     " | DER=" +
-    pki.client_enc_cert.raw_der.length().to_string() +
+    pki.client_enc_cert().raw_der.length().to_string() +
     "B | KU=[" +
-    format_ku(pki.client_enc_cert.key_usage) +
+    format_ku(pki.client_enc_cert().key_usage) +
     "]",
   )
   let valid_ok = try {
     ignore(
       @lib.verify_dual_certs(
-        [pki.server_sign_cert.raw_der, pki.server_enc_cert.raw_der],
-        [pki.ca_cert],
+        [pki.server_sign_cert().raw_der, pki.server_enc_cert().raw_der],
+        [pki.ca_cert()],
       ),
     )
     true
@@ -322,8 +322,8 @@ fn demo_x509_dual_pki(pki : @x509.TestPki) -> Unit {
   let swap_blocked = try {
     ignore(
       @lib.verify_dual_certs(
-        [pki.server_enc_cert.raw_der, pki.server_sign_cert.raw_der],
-        [pki.ca_cert],
+        [pki.server_enc_cert().raw_der, pki.server_sign_cert().raw_der],
+        [pki.ca_cert()],
       ),
     )
     false
@@ -357,35 +357,38 @@ fn demo_four_suites(pki : @x509.TestPki) -> Unit {
   for i = 0; i < suites.length(); i = i + 1 {
     let suite = suites[i]
     let mode = if suite.is_ecdhe() { "mTLCP (Mutual)" } else { "Server-Auth" }
-    let client = @lib.new_client({
-      trust_anchors: [pki.ca_cert],
-      cipher_suites: [suite],
-      client_certs: if suite.is_ecdhe() {
-        Some(
-          (
-            pki.client_sign_cert,
-            pki.client_sign_priv,
-            pki.client_enc_cert,
-            pki.client_enc_priv,
-          ),
-        )
-      } else {
-        None
-      },
-      resume_session: None,
-      seed: b"cli-client-seed",
-    })
-    let server = @lib.new_server({
-      sign_cert: pki.server_sign_cert,
-      sign_priv: pki.server_sign_priv,
-      enc_cert: pki.server_enc_cert,
-      enc_priv: pki.server_enc_priv,
-      cipher_suites: [suite],
-      require_client_cert: suite.is_ecdhe(),
-      client_trust_anchors: [pki.ca_cert],
-      session_store: None,
-      seed: b"cli-server-seed",
-    })
+    let client = @lib.new_client(
+      @state.ClientConfig::new([pki.ca_cert()], b"cli-client-seed")
+      .with_cipher_suites([suite])
+      .with_client_certs(
+        if suite.is_ecdhe() {
+          Some(
+            (
+              pki.client_sign_cert(),
+              pki.client_sign_priv(),
+              pki.client_enc_cert(),
+              pki.client_enc_priv(),
+            ),
+          )
+        } else {
+          None
+        },
+      )
+      .with_resume_session(None),
+    )
+    let server = @lib.new_server(
+      @state.ServerConfig::new(
+        pki.server_sign_cert(),
+        pki.server_sign_priv(),
+        pki.server_enc_cert(),
+        pki.server_enc_priv(),
+        b"cli-server-seed",
+      )
+      .with_cipher_suites([suite])
+      .with_require_client_cert(suite.is_ecdhe())
+      .with_client_trust_anchors([pki.ca_cert()])
+      .with_session_store(None),
+    )
     let _ = try {
       let (c_bytes, s_bytes) = @lib.run_handshake_loop(client, server)
       let req = b"POST /api/gm/transfer HTTP/1.1\r\nContent: TLCP-1.1"
@@ -426,46 +429,48 @@ fn demo_session_resumption(pki : @x509.TestPki) -> Unit {
     "====================================================================",
   )
   let store = @lib.new_session_store()
-  let c1 = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"cli-res-c1",
-  })
-  let s1 = @lib.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: Some(store),
-    seed: b"cli-res-s1",
-  })
+  let c1 = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"cli-res-c1")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let s1 = @lib.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"cli-res-s1",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(Some(store)),
+  )
   let _ = try {
     let (fc, fs) = @lib.run_handshake_loop(c1, s1)
     let full_total = fc + fs
     let saved = c1.export_session()
-    let c2 = @lib.new_client({
-      trust_anchors: [pki.ca_cert],
-      cipher_suites: [@handshake.EccSm4GcmSm3],
-      client_certs: None,
-      resume_session: saved,
-      seed: b"cli-res-c2",
-    })
-    let s2 = @lib.new_server({
-      sign_cert: pki.server_sign_cert,
-      sign_priv: pki.server_sign_priv,
-      enc_cert: pki.server_enc_cert,
-      enc_priv: pki.server_enc_priv,
-      cipher_suites: [@handshake.EccSm4GcmSm3],
-      require_client_cert: false,
-      client_trust_anchors: [],
-      session_store: Some(store),
-      seed: b"cli-res-s2",
-    })
+    let c2 = @lib.new_client(
+      @state.ClientConfig::new([pki.ca_cert()], b"cli-res-c2")
+      .with_cipher_suites([@handshake.EccSm4GcmSm3])
+      .with_client_certs(None)
+      .with_resume_session(saved),
+    )
+    let s2 = @lib.new_server(
+      @state.ServerConfig::new(
+        pki.server_sign_cert(),
+        pki.server_sign_priv(),
+        pki.server_enc_cert(),
+        pki.server_enc_priv(),
+        b"cli-res-s2",
+      )
+      .with_cipher_suites([@handshake.EccSm4GcmSm3])
+      .with_require_client_cert(false)
+      .with_client_trust_anchors([])
+      .with_session_store(Some(store)),
+    )
     let (rc, rs) = @lib.run_handshake_loop(c2, s2)
     let res_total = rc + rs
     let saved_pct = (full_total - res_total) * 100 / full_total
@@ -514,24 +519,25 @@ fn demo_adversarial_drill(pki : @x509.TestPki) -> Unit {
     "====================================================================",
   )
   // Drill A: Tamper SM4-GCM tag on established connection
-  let client = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"cli-adv-c",
-  })
-  let server = @lib.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"cli-adv-s",
-  })
+  let client = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"cli-adv-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
+  let server = @lib.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"cli-adv-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let _ = try {
     ignore(@lib.run_handshake_loop(client, server))
     let wire = client.write_app_data(b"authorized transaction #9001")
@@ -566,10 +572,10 @@ fn demo_adversarial_drill(pki : @x509.TestPki) -> Unit {
   // Drill B: TLS 1.2 (0x0303) version downgrade probe
   let downgrade_server = @lib.new_server(
     @state.ServerConfig::new(
-      pki.server_sign_cert,
-      pki.server_sign_priv,
-      pki.server_enc_cert,
-      pki.server_enc_priv,
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
       b"cli-adv-dg",
     ),
   )

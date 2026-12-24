@@ -592,56 +592,55 @@ pub fn run_tlcp_handshake(
   }
   let swap_certs = tamper_mode == "swap_dual_certs"
   let server_sign_cert = if swap_certs {
-    pki.server_enc_cert
+    pki.server_enc_cert()
   } else {
-    pki.server_sign_cert
+    pki.server_sign_cert()
   }
   let server_sign_priv = if swap_certs {
-    pki.server_enc_priv
+    pki.server_enc_priv()
   } else {
-    pki.server_sign_priv
+    pki.server_sign_priv()
   }
   let server_enc_cert = if swap_certs {
-    pki.server_sign_cert
+    pki.server_sign_cert()
   } else {
-    pki.server_enc_cert
+    pki.server_enc_cert()
   }
   let server_enc_priv = if swap_certs {
-    pki.server_sign_priv
+    pki.server_sign_priv()
   } else {
-    pki.server_enc_priv
+    pki.server_enc_priv()
   }
   let sign_subj = format_cert_summary(server_sign_cert)
   let enc_subj = format_cert_summary(server_enc_cert)
-  let client = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [suite],
-    client_certs: if effective_mutual {
-      Some(
-        (
-          pki.client_sign_cert,
-          pki.client_sign_priv,
-          pki.client_enc_cert,
-          pki.client_enc_priv,
-        ),
-      )
-    } else {
-      None
-    },
-    resume_session: None,
-    seed: b"moontlcp-web-client-seed",
-  })
-  let server = @lib.new_server({
-    sign_cert: server_sign_cert,
-    sign_priv: server_sign_priv,
-    enc_cert: server_enc_cert,
-    enc_priv: server_enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: effective_mutual,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: b"moontlcp-web-server-seed",
-  })
+  let client = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"moontlcp-web-client-seed")
+    .with_cipher_suites([suite])
+    .with_client_certs(
+      if effective_mutual {
+        Some(
+          (
+            pki.client_sign_cert(),
+            pki.client_sign_priv(),
+            pki.client_enc_cert(),
+            pki.client_enc_priv(),
+          ),
+        )
+      } else {
+        None
+      },
+    )
+    .with_resume_session(None),
+  )
+  let server = @lib.new_server(
+    @state.ServerConfig::new(
+      server_sign_cert, server_sign_priv, server_enc_cert, server_enc_priv, b"moontlcp-web-server-seed",
+    )
+    .with_cipher_suites([suite])
+    .with_require_client_cert(effective_mutual)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let flights : Array[FlightRecord] = []
   let mut total_bytes = 0
   // Flight 1: ClientHello (C -> S)
@@ -926,57 +925,59 @@ pub fn run_tlcp_session_resume(suite_name : String) -> String {
   let c1_certs = if need_client {
     Some(
       (
-        pki.client_sign_cert,
-        pki.client_sign_priv,
-        pki.client_enc_cert,
-        pki.client_enc_priv,
+        pki.client_sign_cert(),
+        pki.client_sign_priv(),
+        pki.client_enc_cert(),
+        pki.client_enc_priv(),
       ),
     )
   } else {
     None
   }
-  let c1 = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [suite],
-    client_certs: c1_certs,
-    resume_session: None,
-    seed: b"moontlcp-web-res-c1",
-  })
-  let s1 = @lib.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: need_client,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: Some(store),
-    seed: b"moontlcp-web-res-s1",
-  })
+  let c1 = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"moontlcp-web-res-c1")
+    .with_cipher_suites([suite])
+    .with_client_certs(c1_certs)
+    .with_resume_session(None),
+  )
+  let s1 = @lib.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"moontlcp-web-res-s1",
+    )
+    .with_cipher_suites([suite])
+    .with_require_client_cert(need_client)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(Some(store)),
+  )
   let (fc, fs) = @lib.run_handshake_loop(c1, s1) catch {
     err => return err_json("Full handshake failed: " + format_state_error(err))
   }
   let full_total = fc + fs
   let saved = c1.export_session()
   let sid_hex = to_hex(c1.session_id())
-  let c2 = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [suite],
-    client_certs: c1_certs,
-    resume_session: saved,
-    seed: b"moontlcp-web-res-c2",
-  })
-  let s2 = @lib.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: need_client,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: Some(store),
-    seed: b"moontlcp-web-res-s2",
-  })
+  let c2 = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], b"moontlcp-web-res-c2")
+    .with_cipher_suites([suite])
+    .with_client_certs(c1_certs)
+    .with_resume_session(saved),
+  )
+  let s2 = @lib.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"moontlcp-web-res-s2",
+    )
+    .with_cipher_suites([suite])
+    .with_require_client_cert(need_client)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(Some(store)),
+  )
   let (rc, rs) = @lib.run_handshake_loop(c2, s2) catch {
     err =>
       return err_json("Resumed handshake failed: " + format_state_error(err))
@@ -1390,35 +1391,38 @@ pub fn tlcp_tcp_init_pair(suite_name : String, mutual_auth : Bool) -> String {
     err => return "ERR:PKI generation failed: " + format_x509_error(err)
   }
   let effective_mutual = mutual_auth || suite.is_ecdhe()
-  let client = @lib.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [suite],
-    client_certs: if effective_mutual {
-      Some(
-        (
-          pki.client_sign_cert,
-          pki.client_sign_priv,
-          pki.client_enc_cert,
-          pki.client_enc_priv,
-        ),
-      )
-    } else {
-      None
-    },
-    resume_session: None,
-    seed: concat_bytes([b"tcp-c-", tag]),
-  })
-  let server = @lib.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: effective_mutual,
-    client_trust_anchors: [pki.ca_cert],
-    session_store: None,
-    seed: concat_bytes([b"tcp-s-", tag]),
-  })
+  let client = @lib.new_client(
+    @state.ClientConfig::new([pki.ca_cert()], concat_bytes([b"tcp-c-", tag]))
+    .with_cipher_suites([suite])
+    .with_client_certs(
+      if effective_mutual {
+        Some(
+          (
+            pki.client_sign_cert(),
+            pki.client_sign_priv(),
+            pki.client_enc_cert(),
+            pki.client_enc_priv(),
+          ),
+        )
+      } else {
+        None
+      },
+    )
+    .with_resume_session(None),
+  )
+  let server = @lib.new_server(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      concat_bytes([b"tcp-s-", tag]),
+    )
+    .with_cipher_suites([suite])
+    .with_require_client_cert(effective_mutual)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
   let ch = client.start_handshake() catch {
     err => return "ERR:" + format_state_error(err)
   }

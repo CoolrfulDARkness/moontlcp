@@ -235,23 +235,23 @@ pub fn bridge_gen_test_pki(seed_hex : String) -> String {
     err => return json_err("generate_test_pki failed: " + format_x509_err(err))
   }
   "{\"ok\":true,\"ca_der_hex\":" +
-  json_str(to_hex(pki.ca_cert.raw_der)) +
+  json_str(to_hex(pki.ca_cert().raw_der)) +
   ",\"sign_der_hex\":" +
-  json_str(to_hex(pki.server_sign_cert.raw_der)) +
+  json_str(to_hex(pki.server_sign_cert().raw_der)) +
   ",\"sign_priv_hex\":" +
-  json_str(to_hex(pki.server_sign_priv.to_bytes())) +
+  json_str(to_hex(pki.server_sign_priv().to_bytes())) +
   ",\"enc_der_hex\":" +
-  json_str(to_hex(pki.server_enc_cert.raw_der)) +
+  json_str(to_hex(pki.server_enc_cert().raw_der)) +
   ",\"enc_priv_hex\":" +
-  json_str(to_hex(pki.server_enc_priv.to_bytes())) +
+  json_str(to_hex(pki.server_enc_priv().to_bytes())) +
   ",\"client_sign_der_hex\":" +
-  json_str(to_hex(pki.client_sign_cert.raw_der)) +
+  json_str(to_hex(pki.client_sign_cert().raw_der)) +
   ",\"client_sign_priv_hex\":" +
-  json_str(to_hex(pki.client_sign_priv.to_bytes())) +
+  json_str(to_hex(pki.client_sign_priv().to_bytes())) +
   ",\"client_enc_der_hex\":" +
-  json_str(to_hex(pki.client_enc_cert.raw_der)) +
+  json_str(to_hex(pki.client_enc_cert().raw_der)) +
   ",\"client_enc_priv_hex\":" +
-  json_str(to_hex(pki.client_enc_priv.to_bytes())) +
+  json_str(to_hex(pki.client_enc_priv().to_bytes())) +
   "}"
 }
 
@@ -279,13 +279,12 @@ pub fn bridge_new_client(
   let ca_cert = @x509.Certificate::from_der(ca_der) catch {
     err => return json_err("CA cert parse failed: " + format_x509_err(err))
   }
-  let client = @state.ClientConn::new({
-    trust_anchors: [ca_cert],
-    cipher_suites: [suite],
-    client_certs: None,
-    resume_session: None,
-    seed,
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([ca_cert], seed)
+    .with_cipher_suites([suite])
+    .with_client_certs(None)
+    .with_resume_session(None),
+  )
   let out_q : Array[Byte] = []
   let ch = client.start_handshake() catch {
     err => return json_err("start_handshake failed: " + format_state_err(err))
@@ -371,13 +370,12 @@ pub fn bridge_new_client_mtls(
     Some(c) => c
     None => return json_err("invalid client certificate or private key")
   }
-  let client = @state.ClientConn::new({
-    trust_anchors: [ca_cert],
-    cipher_suites: [suite],
-    client_certs: Some(client_certs),
-    resume_session: None,
-    seed,
-  })
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([ca_cert], seed)
+    .with_cipher_suites([suite])
+    .with_client_certs(Some(client_certs))
+    .with_resume_session(None),
+  )
   let out_q : Array[Byte] = []
   let ch = client.start_handshake() catch {
     err => return json_err("start_handshake failed: " + format_state_err(err))
@@ -440,17 +438,13 @@ pub fn bridge_new_server(
   let enc_priv = @sm2.PrivateKey::from_bytes(enc_priv_b) catch {
     err => return json_err("enc priv parse failed: " + format_sm2_err(err))
   }
-  let server = @state.ServerConn::new({
-    sign_cert,
-    sign_priv,
-    enc_cert,
-    enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed,
-  })
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(sign_cert, sign_priv, enc_cert, enc_priv, seed)
+    .with_cipher_suites([suite])
+    .with_require_client_cert(false)
+    .with_client_trust_anchors([])
+    .with_session_store(None),
+  )
   let handle = peer_registry.length()
   peer_registry.push(Server(server, []))
   "{\"ok\":true,\"handle\":" +
@@ -517,17 +511,13 @@ pub fn bridge_new_server_mtls(
     err =>
       return json_err("client CA cert parse failed: " + format_x509_err(err))
   }
-  let server = @state.ServerConn::new({
-    sign_cert,
-    sign_priv,
-    enc_cert,
-    enc_priv,
-    cipher_suites: [suite],
-    require_client_cert: true,
-    client_trust_anchors: [client_ca],
-    session_store: None,
-    seed,
-  })
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(sign_cert, sign_priv, enc_cert, enc_priv, seed)
+    .with_cipher_suites([suite])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([client_ca])
+    .with_session_store(None),
+  )
   let handle = peer_registry.length()
   peer_registry.push(Server(server, []))
   "{\"ok\":true,\"handle\":" +

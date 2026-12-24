@@ -23,9 +23,7 @@ pub suberror Sm4Error {
 }
 
 // Types and methods
-pub struct Sm4Key {
-  rk : FixedArray[UInt32]
-}
+type Sm4Key
 pub fn Sm4Key::cbc_decrypt_pkcs7(Self, Bytes, Bytes) -> Bytes raise Sm4Error
 pub fn Sm4Key::cbc_decrypt_raw(Self, Bytes, Bytes) -> Bytes raise Sm4Error
 pub fn Sm4Key::cbc_encrypt_pkcs7(Self, Bytes, Bytes) -> Bytes raise Sm4Error

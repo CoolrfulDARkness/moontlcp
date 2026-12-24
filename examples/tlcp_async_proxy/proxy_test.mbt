@@ -94,15 +94,12 @@ async test "concurrent ECC_SM4_GCM_SM3 reverse proxy forwarding and Session ID r
             )
             @tlcp_async_proxy.send_tlcp_http_request(
               proxy_addr,
-              {
-                trust_anchors: verified_ca.trust_anchors,
-                cipher_suites: [@handshake.EccSm4GcmSm3],
-                client_certs: None,
-                resume_session: None,
-                seed: @moontlcp.sm3_hash(
+              @state.ClientConfig::new(
+                verified_ca.trust_anchors,
+                @moontlcp.sm3_hash(
                   @utf8.encode("ecc-full-client-" + idx.to_string()),
                 ),
-              },
+              ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None),
               req,
             )
           }),
@@ -132,15 +129,12 @@ async test "concurrent ECC_SM4_GCM_SM3 reverse proxy forwarding and Session ID r
             )
             @tlcp_async_proxy.send_tlcp_http_request(
               proxy_addr,
-              {
-                trust_anchors: verified_ca.trust_anchors,
-                cipher_suites: [@handshake.EccSm4GcmSm3],
-                client_certs: None,
-                resume_session: saved,
-                seed: @moontlcp.sm3_hash(
+              @state.ClientConfig::new(
+                verified_ca.trust_anchors,
+                @moontlcp.sm3_hash(
                   @utf8.encode("ecc-resumed-client-" + idx.to_string()),
                 ),
-              },
+              ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(saved),
               req,
             )
           }),
@@ -241,22 +235,19 @@ async test "concurrent ECDHE_SM4_CBC_SM3 mTLCP mutual-auth reverse proxy rejects
             )
             @tlcp_async_proxy.send_tlcp_http_request(
               proxy_addr,
-              {
-                trust_anchors: client_certs.trust_anchors,
-                cipher_suites: [@handshake.EcdheSm4CbcSm3],
-                client_certs: Some(
+              @state.ClientConfig::new(
+                client_certs.trust_anchors,
+                @moontlcp.sm3_hash(
+                  @utf8.encode("mtcp-client-" + idx.to_string()),
+                ),
+              ).with_cipher_suites([@handshake.EcdheSm4CbcSm3]).with_client_certs(Some(
                   (
                     client_certs.sign_cert,
                     pem_pki.client_sign_priv,
                     client_certs.enc_cert,
                     pem_pki.client_enc_priv,
                   ),
-                ),
-                resume_session: None,
-                seed: @moontlcp.sm3_hash(
-                  @utf8.encode("mtcp-client-" + idx.to_string()),
-                ),
-              },
+                )).with_resume_session(None),
               req,
             )
           }),
@@ -276,13 +267,10 @@ async test "concurrent ECDHE_SM4_CBC_SM3 mTLCP mutual-auth reverse proxy rejects
       ignore(
         @tlcp_async_proxy.send_tlcp_http_request(
           proxy_addr,
-          {
-            trust_anchors: client_certs.trust_anchors,
-            cipher_suites: [@handshake.EcdheSm4CbcSm3],
-            client_certs: None,
-            resume_session: None,
-            seed: b"mtcp-unauth-client",
-          },
+          @state.ClientConfig::new(
+            client_certs.trust_anchors,
+            b"mtcp-unauth-client",
+          ).with_cipher_suites([@handshake.EcdheSm4CbcSm3]).with_client_certs(None).with_resume_session(None),
           @tlcp_async_proxy.build_http_request("GET", "/gm/v1/forbidden", ""),
         ),
       )
@@ -351,13 +339,10 @@ async test "tampered GCM ciphertext and TLS 1.2 downgrade trigger fail-closed di
     // Drill 1: Complete valid TLCP handshake, flip 1 bit in GCM tag, send over raw TCP
     let client_stream = @tlcp_async_proxy.AsyncTlcpClientStream::connect(
       proxy_addr,
-      {
-        trust_anchors: verified.trust_anchors,
-        cipher_suites: [@handshake.EccSm4GcmSm3],
-        client_certs: None,
-        resume_session: None,
-        seed: b"tamper-client-seed",
-      },
+      @state.ClientConfig::new(
+        verified.trust_anchors,
+        b"tamper-client-seed",
+      ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None),
     )
     let valid_wire = client_stream.seal_record_bytes(
       @tlcp_async_proxy.build_http_request(
@@ -458,20 +443,17 @@ async test "large >16KB encrypted HTTP payload auto-fragments across multiple TL
     })
     let res = @tlcp_async_proxy.send_tlcp_http_request(
       proxy_addr,
-      {
-        trust_anchors: client_certs.trust_anchors,
-        cipher_suites: [@handshake.EcdheSm4GcmSm3],
-        client_certs: Some(
+      @state.ClientConfig::new(
+        client_certs.trust_anchors,
+        b"proxy-big-client-seed",
+      ).with_cipher_suites([@handshake.EcdheSm4GcmSm3]).with_client_certs(Some(
           (
             client_certs.sign_cert,
             pem_pki.client_sign_priv,
             client_certs.enc_cert,
             pem_pki.client_enc_priv,
           ),
-        ),
-        resume_session: None,
-        seed: b"proxy-big-client-seed",
-      },
+        )).with_resume_session(None),
       @tlcp_async_proxy.build_http_request(
         "POST", "/gm/v1/bulk-upload", big_body,
       ),
@@ -527,20 +509,17 @@ async test "proxy rejects overflowing Content-Length and preserves ECDHE trust a
     // 1. ECDHE with require_client_cert=false still succeeds because CA trust anchors are preserved
     let res = @tlcp_async_proxy.send_tlcp_http_request(
       proxy_addr,
-      {
-        trust_anchors: client_certs.trust_anchors,
-        cipher_suites: [@handshake.EcdheSm4GcmSm3],
-        client_certs: Some(
+      @state.ClientConfig::new(
+        client_certs.trust_anchors,
+        b"proxy-hardening-ecdhe-client",
+      ).with_cipher_suites([@handshake.EcdheSm4GcmSm3]).with_client_certs(Some(
           (
             client_certs.sign_cert,
             pem_pki.client_sign_priv,
             client_certs.enc_cert,
             pem_pki.client_enc_priv,
           ),
-        ),
-        resume_session: None,
-        seed: b"proxy-hardening-ecdhe-client",
-      },
+        )).with_resume_session(None),
       @tlcp_async_proxy.build_http_request("GET", "/gm/v1/ecdhe-check", ""),
     )
     ecdhe_ok = res.status_line == "HTTP/1.1 200 OK" &&
@@ -549,13 +528,10 @@ async test "proxy rejects overflowing Content-Length and preserves ECDHE trust a
     // 2. Oversized / Int32-overflow Content-Length is rejected cleanly before forwarding to backend
     let bad_stream = @tlcp_async_proxy.AsyncTlcpClientStream::connect(
       proxy_addr,
-      {
-        trust_anchors: client_certs.trust_anchors,
-        cipher_suites: [@handshake.EccSm4GcmSm3],
-        client_certs: None,
-        resume_session: None,
-        seed: b"proxy-hardening-bad-cl-client",
-      },
+      @state.ClientConfig::new(
+        client_certs.trust_anchors,
+        b"proxy-hardening-bad-cl-client",
+      ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None),
     )
     bad_stream.write_app_data(
       @utf8.encode(

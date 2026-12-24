@@ -36,6 +36,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -135,6 +136,9 @@ def run_cmd(
             f"STDERR:\n{res.stderr.decode(errors='replace')}"
         )
     return res
+
+
+_PORT_LOCK = threading.Lock()
 
 
 def pick_free_port() -> int:
@@ -382,7 +386,6 @@ def test_tongsuo_server_vs_moontlcp_client(
     messages: int = 1,
 ) -> None:
     """Direction A: Tongsuo `s_server -enable_ntls` <-> MoonTLCP client over real TCP."""
-    port = pick_free_port()
     c2s_prefix = f"MOONTCLP-CLIENT-TO-TONGSUO-SERVER-{suite}"
     s2c_prefix = f"TONGSUO-SERVER-TO-MOONTCLP-CLIENT-{suite}"
     c2s_tokens = message_tokens(c2s_prefix, messages)
@@ -392,7 +395,7 @@ def test_tongsuo_server_vs_moontlcp_client(
         tongsuo,
         "s_server",
         "-accept",
-        f"127.0.0.1:{port}",
+        "127.0.0.1:0",
         "-enable_ntls",
         "-sign_cert",
         str(pki["sign_pem"]),
@@ -410,32 +413,52 @@ def test_tongsuo_server_vs_moontlcp_client(
     if mtls:
         srv_cmd.extend(["-Verify", "1", "-CAfile", str(pki["ca_pem"])])
 
-    srv = subprocess.Popen(
-        srv_cmd,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    # Serialize port selection + s_server bind/ACCEPT to avoid the bind(0)/close
+    # TOCTOU race between concurrent Direction A stress workers.
+    with _PORT_LOCK:
+        port = pick_free_port()
+        srv_cmd[srv_cmd.index("-accept") + 1] = f"127.0.0.1:{port}"
+        err_file = tempfile.TemporaryFile()
+        srv = subprocess.Popen(
+            srv_cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=err_file,
+        )
+        try:
+            assert srv.stdout is not None and srv.stdin is not None
+            ready = False
+            banner_lines: list[str] = []
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                if srv.poll() is not None:
+                    err_file.seek(0)
+                    err_out = err_file.read().decode(errors="replace")
+                    raise RuntimeError(
+                        f"tongsuo s_server exited prematurely ({srv.returncode}):\n"
+                        f"STDOUT: {''.join(banner_lines)}\nSTDERR: {err_out}"
+                    )
+                line = srv.stdout.readline().decode("utf-8", errors="replace")
+                if line:
+                    banner_lines.append(line)
+                    if "ACCEPT" in line:
+                        ready = True
+                        break
+            if not ready:
+                raise RuntimeError(
+                    f"tongsuo s_server did not print ACCEPT: {''.join(banner_lines)}"
+                )
+        except Exception:
+            if srv.poll() is None:
+                srv.terminate()
+                try:
+                    srv.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    srv.kill()
+            err_file.close()
+            raise
     try:
         assert srv.stdout is not None and srv.stdin is not None
-        ready = False
-        banner_lines: list[str] = []
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if srv.poll() is not None:
-                err_out = srv.stderr.read().decode(errors="replace") if srv.stderr else ""
-                raise RuntimeError(
-                    f"tongsuo s_server exited prematurely ({srv.returncode}):\n"
-                    f"STDOUT: {''.join(banner_lines)}\nSTDERR: {err_out}"
-                )
-            line = srv.stdout.readline().decode("utf-8", errors="replace")
-            if line:
-                banner_lines.append(line)
-                if "ACCEPT" in line:
-                    ready = True
-                    break
-        if not ready:
-            raise RuntimeError(f"tongsuo s_server did not print ACCEPT: {''.join(banner_lines)}")
 
         # Pre-queue the server's application messages on s_server stdin; s_server sends
         # them as soon as the TLCP handshake completes.
@@ -456,6 +479,8 @@ def test_tongsuo_server_vs_moontlcp_client(
             suite,
             "--ca-der",
             str(pki["ca_der"]),
+            "--seed",
+            os.urandom(16).hex(),
             "--timeout",
             "120000",
         ]
@@ -490,13 +515,19 @@ def test_tongsuo_server_vs_moontlcp_client(
 
         cli = run_cmd(cli_cmd, cwd=ROOT, timeout=180)
         result = parse_result_line(cli.stdout)
+        if result.get("suite") != suite:
+            raise RuntimeError(
+                f"negotiated suite mismatch: got {result.get('suite')!r}, expected {suite!r}: {result}"
+            )
         if result.get("peer_cn") != "localhost":
             raise RuntimeError(f"unexpected server peer_cn: {result}")
 
         srv.stdin.close()
-        srv_out, srv_err = srv.communicate(timeout=30)
+        srv_out, _ = srv.communicate(timeout=30)
+        err_file.seek(0)
+        srv_err_text = err_file.read().decode("utf-8", errors="replace")
+        err_file.close()
         srv_text = srv_out.decode("utf-8", errors="replace")
-        srv_err_text = srv_err.decode("utf-8", errors="replace")
         missing = [tok for tok in c2s_tokens if tok not in srv_text]
         if missing:
             raise RuntimeError(
@@ -517,6 +548,10 @@ def test_tongsuo_server_vs_moontlcp_client(
                 srv.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 srv.kill()
+        try:
+            err_file.close()
+        except Exception:
+            pass
 
 
 def run_s_client(
@@ -670,6 +705,10 @@ def test_moontlcp_server_vs_tongsuo_client(
                 f"expected {connections} server connection results, got {len(results)}: {srv_result}"
             )
         for res in results:
+            if res.get("suite") != suite:
+                raise RuntimeError(
+                    f"negotiated suite mismatch: got {res.get('suite')!r}, expected {suite!r}: {res}"
+                )
             if mtls and res.get("peer_cn") != "client.moontlcp.local":
                 raise RuntimeError(f"unexpected client peer_cn: {res}")
 

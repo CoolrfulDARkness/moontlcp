@@ -5,12 +5,53 @@
 /// Exportable TLCP session state used for Session ID resumption.
 /// Retains authenticated `peer_certs` (if any) so mTLCP servers never resume
 /// an unauthenticated session when `require_client_cert` is enabled.
-#derive(Debug, Eq)
-pub(all) struct ResumedSession {
+#derive(Eq)
+struct ResumedSession {
   session_id : Bytes
   cipher_suite : @handshake.CipherSuite
   master_secret : Bytes
   peer_certs : @x509.DualCertBundle?
+}
+
+///|
+/// Creates a `ResumedSession` from its constituent fields. Callers normally
+/// obtain sessions from `ClientConn::export_session` / `ServerConn::export_session`;
+/// this constructor is provided for persistence and testing.
+pub fn ResumedSession::new(
+  session_id : Bytes,
+  cipher_suite : @handshake.CipherSuite,
+  master_secret : Bytes,
+  peer_certs : @x509.DualCertBundle?,
+) -> ResumedSession {
+  { session_id, cipher_suite, master_secret, peer_certs, }
+}
+
+///|
+/// Returns the session identifier bytes.
+pub fn ResumedSession::session_id(self : ResumedSession) -> Bytes {
+  self.session_id
+}
+
+///|
+/// Returns the negotiated cipher suite for this session.
+pub fn ResumedSession::cipher_suite(
+  self : ResumedSession,
+) -> @handshake.CipherSuite {
+  self.cipher_suite
+}
+
+///|
+/// Returns the 48-byte master secret for this session.
+pub fn ResumedSession::master_secret(self : ResumedSession) -> Bytes {
+  self.master_secret
+}
+
+///|
+/// Returns the authenticated peer dual-certificate bundle, if any.
+pub fn ResumedSession::peer_certs(
+  self : ResumedSession,
+) -> @x509.DualCertBundle? {
+  self.peer_certs
 }
 
 ///|
@@ -22,7 +63,7 @@ fn is_valid_resumed_session(session : ResumedSession) -> Bool {
 
 ///|
 /// In-memory server-side session store mapping `session_id` to `ResumedSession`.
-pub struct SessionStore {
+struct SessionStore {
   entries : Array[ResumedSession]
 }
 
