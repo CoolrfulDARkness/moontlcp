@@ -36,6 +36,45 @@ test "SM4-CBC encrypt 16KB" (b : @bench.T) {
 }
 
 ///|
+test "SM4-ECB encrypt 1KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let data = make_payload(1024)
+  b.bench(fn() { b.keep(key.ecb_encrypt_pkcs7(data)) })
+}
+
+///|
+test "SM4-ECB encrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let data = make_payload(16384)
+  b.bench(fn() { b.keep(key.ecb_encrypt_pkcs7(data)) })
+}
+
+///|
+test "SM4-CTR encrypt 1KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(1024)
+  b.bench(fn() { b.keep(try! key.ctr_crypt(iv, data)) })
+}
+
+///|
+test "SM4-CTR encrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(16384)
+  b.bench(fn() { b.keep(try! key.ctr_crypt(iv, data)) })
+}
+
+///|
+test "SM4-CBC decrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(16384)
+  let ct = try! key.cbc_encrypt_pkcs7(iv, data)
+  b.bench(fn() { b.keep(try! key.cbc_decrypt_pkcs7(iv, ct)) })
+}
+
+///|
 test "SM4-GCM encrypt 1KB" (b : @bench.T) {
   let key = @sm4.Sm4Key::new(make_payload(16))
   let nonce = make_payload(12)

@@ -1,3 +1,10 @@
 import {
   "CoolrfulDARkness/moontlcp/crypto/ct",
+  "moonbitlang/core/simd",
 }
+
+warnings = "-alert_experimental-unused_package"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/simd" ],
+)

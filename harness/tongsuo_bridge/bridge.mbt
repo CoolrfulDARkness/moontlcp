@@ -244,6 +244,14 @@ pub fn bridge_gen_test_pki(seed_hex : String) -> String {
   json_str(to_hex(pki.server_enc_cert.raw_der)) +
   ",\"enc_priv_hex\":" +
   json_str(to_hex(pki.server_enc_priv.to_bytes())) +
+  ",\"client_sign_der_hex\":" +
+  json_str(to_hex(pki.client_sign_cert.raw_der)) +
+  ",\"client_sign_priv_hex\":" +
+  json_str(to_hex(pki.client_sign_priv.to_bytes())) +
+  ",\"client_enc_der_hex\":" +
+  json_str(to_hex(pki.client_enc_cert.raw_der)) +
+  ",\"client_enc_priv_hex\":" +
+  json_str(to_hex(pki.client_enc_priv.to_bytes())) +
   "}"
 }
 
@@ -275,6 +283,98 @@ pub fn bridge_new_client(
     trust_anchors: [ca_cert],
     cipher_suites: [suite],
     client_certs: None,
+    resume_session: None,
+    seed,
+  })
+  let out_q : Array[Byte] = []
+  let ch = client.start_handshake() catch {
+    err => return json_err("start_handshake failed: " + format_state_err(err))
+  }
+  append_wire(out_q, ch)
+  let handle = peer_registry.length()
+  peer_registry.push(Client(client, out_q))
+  "{\"ok\":true,\"handle\":" +
+  handle.to_string() +
+  ",\"suite\":" +
+  json_str(suite.name()) +
+  "}"
+}
+
+///|
+fn parse_client_certs(
+  sign_der_hex : String,
+  sign_priv_hex : String,
+  enc_der_hex : String,
+  enc_priv_hex : String,
+) -> (@x509.Certificate, @sm2.PrivateKey, @x509.Certificate, @sm2.PrivateKey)? {
+  let sign_der = match from_hex(sign_der_hex) {
+    Some(b) => b
+    None => return None
+  }
+  let sign_priv_b = match from_hex(sign_priv_hex) {
+    Some(b) => b
+    None => return None
+  }
+  let enc_der = match from_hex(enc_der_hex) {
+    Some(b) => b
+    None => return None
+  }
+  let enc_priv_b = match from_hex(enc_priv_hex) {
+    Some(b) => b
+    None => return None
+  }
+  let sign_cert = @x509.Certificate::from_der(sign_der) catch {
+    _ => return None
+  }
+  let enc_cert = @x509.Certificate::from_der(enc_der) catch { _ => return None }
+  let sign_priv = @sm2.PrivateKey::from_bytes(sign_priv_b) catch {
+    _ => return None
+  }
+  let enc_priv = @sm2.PrivateKey::from_bytes(enc_priv_b) catch {
+    _ => return None
+  }
+  Some((sign_cert, sign_priv, enc_cert, enc_priv))
+}
+
+///|
+/// Creates a TLCP 1.1 client handle with dual client certificates for mTLCP
+/// mutual authentication (required by ECDHE-SM2-SM4-* suites).
+#export_name("bridge_new_client_mtls")
+pub fn bridge_new_client_mtls(
+  ca_der_hex : String,
+  suite_name : String,
+  seed_hex : String,
+  client_sign_der_hex : String,
+  client_sign_priv_hex : String,
+  client_enc_der_hex : String,
+  client_enc_priv_hex : String,
+) -> String {
+  let ca_der = match from_hex(ca_der_hex) {
+    Some(b) => b
+    None => return json_err("invalid ca_der_hex")
+  }
+  let seed = match from_hex(seed_hex) {
+    Some(b) => b
+    None => return json_err("invalid seed_hex")
+  }
+  let suite = match parse_suite(suite_name) {
+    Some(s) => s
+    None => return json_err("unsupported suite: " + suite_name)
+  }
+  let ca_cert = @x509.Certificate::from_der(ca_der) catch {
+    err => return json_err("CA cert parse failed: " + format_x509_err(err))
+  }
+  let client_certs = match
+    parse_client_certs(
+      client_sign_der_hex, client_sign_priv_hex, client_enc_der_hex, client_enc_priv_hex,
+    ) {
+    Some(c) => c
+    None => return json_err("invalid client certificate or private key")
+  }
+  let client = @state.ClientConn::new({
+    trust_anchors: [ca_cert],
+    cipher_suites: [suite],
+    client_certs: Some(client_certs),
     resume_session: None,
     seed,
   })
@@ -361,6 +461,83 @@ pub fn bridge_new_server(
 }
 
 ///|
+/// Creates a TLCP 1.1 server handle that requires and verifies a client dual
+/// certificate chain against `client_ca_der_hex` (mTLCP mutual authentication).
+#export_name("bridge_new_server_mtls")
+pub fn bridge_new_server_mtls(
+  sign_der_hex : String,
+  sign_priv_hex : String,
+  enc_der_hex : String,
+  enc_priv_hex : String,
+  suite_name : String,
+  seed_hex : String,
+  client_ca_der_hex : String,
+) -> String {
+  let sign_der = match from_hex(sign_der_hex) {
+    Some(b) => b
+    None => return json_err("invalid sign_der_hex")
+  }
+  let sign_priv_b = match from_hex(sign_priv_hex) {
+    Some(b) => b
+    None => return json_err("invalid sign_priv_hex")
+  }
+  let enc_der = match from_hex(enc_der_hex) {
+    Some(b) => b
+    None => return json_err("invalid enc_der_hex")
+  }
+  let enc_priv_b = match from_hex(enc_priv_hex) {
+    Some(b) => b
+    None => return json_err("invalid enc_priv_hex")
+  }
+  let seed = match from_hex(seed_hex) {
+    Some(b) => b
+    None => return json_err("invalid seed_hex")
+  }
+  let suite = match parse_suite(suite_name) {
+    Some(s) => s
+    None => return json_err("unsupported suite: " + suite_name)
+  }
+  let client_ca_der = match from_hex(client_ca_der_hex) {
+    Some(b) => b
+    None => return json_err("invalid client_ca_der_hex")
+  }
+  let sign_cert = @x509.Certificate::from_der(sign_der) catch {
+    err => return json_err("sign cert parse failed: " + format_x509_err(err))
+  }
+  let enc_cert = @x509.Certificate::from_der(enc_der) catch {
+    err => return json_err("enc cert parse failed: " + format_x509_err(err))
+  }
+  let sign_priv = @sm2.PrivateKey::from_bytes(sign_priv_b) catch {
+    err => return json_err("sign priv parse failed: " + format_sm2_err(err))
+  }
+  let enc_priv = @sm2.PrivateKey::from_bytes(enc_priv_b) catch {
+    err => return json_err("enc priv parse failed: " + format_sm2_err(err))
+  }
+  let client_ca = @x509.Certificate::from_der(client_ca_der) catch {
+    err =>
+      return json_err("client CA cert parse failed: " + format_x509_err(err))
+  }
+  let server = @state.ServerConn::new({
+    sign_cert,
+    sign_priv,
+    enc_cert,
+    enc_priv,
+    cipher_suites: [suite],
+    require_client_cert: true,
+    client_trust_anchors: [client_ca],
+    session_store: None,
+    seed,
+  })
+  let handle = peer_registry.length()
+  peer_registry.push(Server(server, []))
+  "{\"ok\":true,\"handle\":" +
+  handle.to_string() +
+  ",\"suite\":" +
+  json_str(suite.name()) +
+  "}"
+}
+
+///|
 /// Drains pending outbound TLCP wire bytes for `handle`.
 #export_name("bridge_poll_out")
 pub fn bridge_poll_out(handle : Int32) -> String {
@@ -434,13 +611,17 @@ pub fn bridge_feed_in(handle : Int32, wire_hex : String) -> String {
     }
   }
   let app = concat_chunks(app_chunks)
-  let (est, failed, suite_name) = match peer_registry[handle] {
+  let (est, failed, suite_name, peer_cn) = match peer_registry[handle] {
     Client(c, _) =>
       (
         c.is_established(),
         c.is_failed(),
         match c.negotiated_suite() {
           Some(s) => s.name()
+          None => ""
+        },
+        match c.peer_certs() {
+          Some(b) => b.sign_cert.subject_cn
           None => ""
         },
       )
@@ -450,6 +631,10 @@ pub fn bridge_feed_in(handle : Int32, wire_hex : String) -> String {
         s.is_failed(),
         match s.negotiated_suite() {
           Some(cs) => cs.name()
+          None => ""
+        },
+        match s.peer_certs() {
+          Some(b) => b.sign_cert.subject_cn
           None => ""
         },
       )
@@ -464,6 +649,8 @@ pub fn bridge_feed_in(handle : Int32, wire_hex : String) -> String {
   json_bool(peer_closed) +
   ",\"suite\":" +
   json_str(suite_name) +
+  ",\"peer_cn\":" +
+  json_str(peer_cn) +
   ",\"app_hex\":" +
   json_str(to_hex(app)) +
   "}"
