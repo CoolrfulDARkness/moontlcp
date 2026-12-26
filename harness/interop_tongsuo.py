@@ -515,7 +515,23 @@ def test_tongsuo_server_vs_moontlcp_client(
                 ]
             )
 
-        cli = run_cmd(cli_cmd, cwd=ROOT, timeout=180)
+        try:
+            cli = run_cmd(cli_cmd, cwd=ROOT, timeout=180)
+        except Exception as exc:
+            if srv.poll() is None:
+                srv.terminate()
+                try:
+                    srv.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    srv.kill()
+            err_file.seek(0)
+            srv_err_text = err_file.read().decode("utf-8", errors="replace")
+            err_file.close()
+            srv_out = srv.stdout.read().decode("utf-8", errors="replace") if srv.stdout else ""
+            raise RuntimeError(
+                f"MoonTLCP client failed against Tongsuo s_server ({display}, mtls={mtls}): {exc}\n"
+                f"s_server stdout:\n{srv_out}\ns_server stderr:\n{srv_err_text}"
+            ) from exc
         result = parse_result_line(cli.stdout)
         if result.get("suite") != suite:
             raise RuntimeError(
