@@ -476,7 +476,7 @@ fn ClientConn::send_client_flight(self : ClientConn) -> Unit raise StateError {
     let sig = @sm2.sign_der(
       c_sign_priv,
       @sm2.DEFAULT_SM2_ID,
-      self.transcript.raw_bytes(),
+      self.transcript.hash(),
     ) catch {
       err => {
         self.fail_crypto(@handshake.InternalError, sm2_err_to_msg(err))

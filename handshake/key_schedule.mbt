@@ -151,7 +151,8 @@ pub fn compute_verify_data(
 
 ///|
 /// Rolling SM3 handshake transcript accumulator that also retains the raw
-/// message byte stream (required for SM2 `CertificateVerify` signing).
+/// message byte stream for transcript inspection; `CertificateVerify` signs
+/// the SM3 digest (`hash()`) per TLS/TLCP convention.
 struct Transcript {
   hasher : @sm3.Sm3
   raw : Array[Byte]

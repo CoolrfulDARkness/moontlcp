@@ -651,7 +651,7 @@ fn ServerConn::handle_handshake_msg(
       if !@sm2.verify_der(
           client_bundle.sign_cert.public_key,
           @sm2.DEFAULT_SM2_ID,
-          self.transcript.raw_bytes(),
+          self.transcript.hash(),
           cv.signature,
         ) {
         self.fail_crypto(
