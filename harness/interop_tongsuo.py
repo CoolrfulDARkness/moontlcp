@@ -52,6 +52,7 @@ SUITES = [
 ]
 
 STRESS_SUITE = "ECDHE_SM4_GCM_SM3"
+STRESS_DISPLAY = "ECDHE-SM2-SM4-GCM-SM3"
 STRESS_CONNECTIONS = 4
 STRESS_MESSAGES = 8
 
@@ -381,6 +382,7 @@ def test_tongsuo_server_vs_moontlcp_client(
     tongsuo: str,
     node: str,
     pki: dict[str, Path | str],
+    display: str,
     suite: str,
     mtls: bool,
     messages: int = 1,
@@ -406,7 +408,7 @@ def test_tongsuo_server_vs_moontlcp_client(
         "-enc_key",
         str(pki["enc_key"]),
         "-cipher",
-        suite,
+        display,
         "-naccept",
         "1",
     ]
@@ -538,7 +540,7 @@ def test_tongsuo_server_vs_moontlcp_client(
             )
         mode = "mTLS" if mtls else "ECC"
         print(
-            f"  [PASS] Tongsuo s_server <-> MoonTLCP client ({suite}, {mode}, "
+            f"  [PASS] Tongsuo s_server <-> MoonTLCP client ({display}, {mode}, "
             f"{messages} msg): bidirectional TLCP 1.1 handshake + encrypted app data verified"
         )
     finally:
@@ -571,6 +573,7 @@ def test_moontlcp_server_vs_tongsuo_client(
     tongsuo: str,
     node: str,
     pki: dict[str, Path | str],
+    display: str,
     suite: str,
     mtls: bool,
     messages: int = 1,
@@ -659,7 +662,7 @@ def test_moontlcp_server_vs_tongsuo_client(
             str(pki["ca_pem"]),
             "-verify_return_error",
             "-cipher",
-            suite,
+            display,
             "-ign_eof",
         ]
         if mtls:
@@ -729,7 +732,7 @@ def test_moontlcp_server_vs_tongsuo_client(
                 )
         mode = "mTLS" if mtls else "ECC"
         print(
-            f"  [PASS] MoonTLCP server <-> Tongsuo s_client ({suite}, {mode}, "
+            f"  [PASS] MoonTLCP server <-> Tongsuo s_client ({display}, {mode}, "
             f"{connections} conn x {messages} msg): CA-verified bidirectional TLCP 1.1 verified"
         )
     finally:
@@ -759,6 +762,7 @@ def run_stress_matrix(
                 tongsuo,
                 node,
                 pki,
+                STRESS_DISPLAY,
                 STRESS_SUITE,
                 True,
                 STRESS_MESSAGES,
@@ -772,6 +776,7 @@ def run_stress_matrix(
         tongsuo,
         node,
         pki,
+        STRESS_DISPLAY,
         STRESS_SUITE,
         True,
         messages=STRESS_MESSAGES,
@@ -825,10 +830,10 @@ def main() -> int:
         pki = generate_tlcp_pki(tongsuo, Path(tmp))
         for display, tongsuo_suite, mtls in SUITES:
             test_tongsuo_server_vs_moontlcp_client(
-                tongsuo, node, pki, tongsuo_suite, mtls
+                tongsuo, node, pki, display, tongsuo_suite, mtls
             )
             test_moontlcp_server_vs_tongsuo_client(
-                tongsuo, node, pki, tongsuo_suite, mtls
+                tongsuo, node, pki, display, tongsuo_suite, mtls
             )
         run_stress_matrix(tongsuo, node, pki)
 
