@@ -36,6 +36,45 @@ test "SM4-CBC encrypt 16KB" (b : @bench.T) {
 }
 
 ///|
+test "SM4-ECB encrypt 1KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let data = make_payload(1024)
+  b.bench(fn() { b.keep(key.ecb_encrypt_pkcs7(data)) })
+}
+
+///|
+test "SM4-ECB encrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let data = make_payload(16384)
+  b.bench(fn() { b.keep(key.ecb_encrypt_pkcs7(data)) })
+}
+
+///|
+test "SM4-CTR encrypt 1KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(1024)
+  b.bench(fn() { b.keep(try! key.ctr_crypt(iv, data)) })
+}
+
+///|
+test "SM4-CTR encrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(16384)
+  b.bench(fn() { b.keep(try! key.ctr_crypt(iv, data)) })
+}
+
+///|
+test "SM4-CBC decrypt 16KB" (b : @bench.T) {
+  let key = @sm4.Sm4Key::new(make_payload(16))
+  let iv = make_payload(16)
+  let data = make_payload(16384)
+  let ct = try! key.cbc_encrypt_pkcs7(iv, data)
+  b.bench(fn() { b.keep(try! key.cbc_decrypt_pkcs7(iv, ct)) })
+}
+
+///|
 test "SM4-GCM encrypt 1KB" (b : @bench.T) {
   let key = @sm4.Sm4Key::new(make_payload(16))
   let nonce = make_payload(12)
@@ -112,8 +151,8 @@ test "SM2 key exchange (GB/T 32918.3)" (b : @bench.T) {
 ///|
 test "X.509 SM2 cert parse + verify" (b : @bench.T) {
   let pki = @x509.generate_test_pki(b"bench-pki-seed")
-  let sign_der = pki.server_sign_cert.raw_der
-  let ca_cert = pki.ca_cert
+  let sign_der = pki.server_sign_cert().raw_der
+  let ca_cert = pki.ca_cert()
   b.bench(fn() {
     let cert = try! @x509.Certificate::from_der(sign_der)
     try! cert.verify_issued_by(ca_cert)

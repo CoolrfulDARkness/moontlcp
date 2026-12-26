@@ -222,7 +222,7 @@ pub suberror Sm4Error {
 
 ///|
 /// Expanded SM4 round keys (32 rounds).
-pub struct Sm4Key {
+struct Sm4Key {
   rk : FixedArray[UInt32]
 }
 
@@ -344,11 +344,7 @@ pub fn Sm4Key::ecb_encrypt_pkcs7(self : Sm4Key, plaintext : Bytes) -> Bytes {
   for i = 0; i < plen; i = i + 1 {
     out[i] = plaintext[i]
   }
-  let mut off = 0
-  while off < total_len {
-    self.encrypt_block_inplace(out, off)
-    off = off + SM4_BLOCK_SIZE
-  }
+  self.encrypt_blocks_inplace(out, 0, total_len / SM4_BLOCK_SIZE)
   Bytes::from_array(out)
 }
 
@@ -366,11 +362,7 @@ pub fn Sm4Key::ecb_decrypt_pkcs7(
   for i = 0; i < clen; i = i + 1 {
     dec[i] = ciphertext[i]
   }
-  let mut off = 0
-  while off < clen {
-    self.decrypt_block_inplace(dec, off)
-    off = off + SM4_BLOCK_SIZE
-  }
+  self.decrypt_blocks_inplace(dec, 0, clen / SM4_BLOCK_SIZE)
   let pad_len = dec[clen - 1].to_uint()
   // Valid PKCS#7 pad_len must satisfy 1 <= pad_len <= 16
   let mut good = @ct.ct_lt_u32(0U, pad_len) & @ct.ct_lt_u32(pad_len, 17U)
@@ -438,23 +430,17 @@ pub fn Sm4Key::cbc_decrypt_raw(
     raise InvalidBlockLength(data.length())
   }
   let out = FixedArray::make(data.length(), b'\x00')
-  let prev = FixedArray::make(16, b'\x00')
-  for i = 0; i < 16; i = i + 1 {
-    prev[i] = iv[i]
+  for i = 0; i < data.length(); i = i + 1 {
+    out[i] = data[i]
   }
-  let cur = FixedArray::make(16, b'\x00')
-  let mut off = 0
-  while off < data.length() {
-    for i = 0; i < 16; i = i + 1 {
-      cur[i] = data[off + i]
-      out[off + i] = cur[i]
+  let nblocks = data.length() / SM4_BLOCK_SIZE
+  self.decrypt_blocks_inplace(out, 0, nblocks)
+  for blk = 0; blk < nblocks; blk = blk + 1 {
+    let base = blk * SM4_BLOCK_SIZE
+    for j = 0; j < 16; j = j + 1 {
+      let prev = if blk == 0 { iv[j] } else { data[base - 16 + j] }
+      out[base + j] = (out[base + j].to_uint() ^ prev.to_uint()).to_byte()
     }
-    self.decrypt_block_inplace(out, off)
-    for i = 0; i < 16; i = i + 1 {
-      out[off + i] = (out[off + i].to_uint() ^ prev[i].to_uint()).to_byte()
-      prev[i] = cur[i]
-    }
-    off = off + 16
   }
   Bytes::from_array(out)
 }
@@ -522,26 +508,34 @@ pub fn Sm4Key::ctr_crypt(
   for i = 0; i < 16; i = i + 1 {
     ctr[i] = iv[i]
   }
-  let ks = FixedArray::make(16, b'\x00')
   let out = FixedArray::make(data.length(), b'\x00')
+  let ctr_buf = FixedArray::make(16 * 16, b'\x00')
   let mut off = 0
   while off < data.length() {
-    for i = 0; i < 16; i = i + 1 {
-      ks[i] = ctr[i]
+    let remaining = data.length() - off
+    let nblocks = if remaining >= 256 { 16 } else { (remaining + 15) / 16 }
+    for b = 0; b < nblocks; b = b + 1 {
+      for i = 0; i < 16; i = i + 1 {
+        ctr_buf[b * 16 + i] = ctr[i]
+      }
+      // Increment 128-bit counter big-endian
+      let mut carry = 1U
+      for i = 15; i >= 0; i = i - 1 {
+        let sum = ctr[i].to_uint() + carry
+        ctr[i] = (sum & 0xFFU).to_byte()
+        carry = sum >> 8
+      }
     }
-    self.encrypt_block_inplace(ks, 0)
-    let take = if data.length() - off < 16 { data.length() - off } else { 16 }
-    for i = 0; i < take; i = i + 1 {
-      out[off + i] = (data[off + i].to_uint() ^ ks[i].to_uint()).to_byte()
+    self.encrypt_blocks_inplace(ctr_buf, 0, nblocks)
+    let chunk_len = if remaining < nblocks * 16 {
+      remaining
+    } else {
+      nblocks * 16
     }
-    // Increment 128-bit counter big-endian
-    let mut carry = 1U
-    for i = 15; i >= 0; i = i - 1 {
-      let sum = ctr[i].to_uint() + carry
-      ctr[i] = (sum & 0xFFU).to_byte()
-      carry = sum >> 8
+    for i = 0; i < chunk_len; i = i + 1 {
+      out[off + i] = (data[off + i].to_uint() ^ ctr_buf[i].to_uint()).to_byte()
     }
-    off = off + take
+    off = off + chunk_len
   }
   Bytes::from_array(out)
 }
@@ -669,20 +663,28 @@ fn Sm4Key::gctr(self : Sm4Key, icb : FixedArray[Byte], data : Bytes) -> Bytes {
   for i = 0; i < 16; i = i + 1 {
     ctr[i] = icb[i]
   }
-  let ks = FixedArray::make(16, b'\x00')
   let out = FixedArray::make(data.length(), b'\x00')
+  let ctr_buf = FixedArray::make(16 * 16, b'\x00')
   let mut off = 0
   while off < data.length() {
-    for i = 0; i < 16; i = i + 1 {
-      ks[i] = ctr[i]
+    let remaining = data.length() - off
+    let nblocks = if remaining >= 256 { 16 } else { (remaining + 15) / 16 }
+    for b = 0; b < nblocks; b = b + 1 {
+      for i = 0; i < 16; i = i + 1 {
+        ctr_buf[b * 16 + i] = ctr[i]
+      }
+      inc32(ctr)
     }
-    self.encrypt_block_inplace(ks, 0)
-    let take = if data.length() - off < 16 { data.length() - off } else { 16 }
-    for i = 0; i < take; i = i + 1 {
-      out[off + i] = (data[off + i].to_uint() ^ ks[i].to_uint()).to_byte()
+    self.encrypt_blocks_inplace(ctr_buf, 0, nblocks)
+    let chunk_len = if remaining < nblocks * 16 {
+      remaining
+    } else {
+      nblocks * 16
     }
-    inc32(ctr)
-    off = off + take
+    for i = 0; i < chunk_len; i = i + 1 {
+      out[off + i] = (data[off + i].to_uint() ^ ctr_buf[i].to_uint()).to_byte()
+    }
+    off = off + chunk_len
   }
   Bytes::from_array(out)
 }

@@ -79,18 +79,17 @@ pub(all) struct KeyUsage {
   crl_sign : Bool
 }
 
-pub struct TestPki {
-  ca_priv : @sm2.PrivateKey
-  ca_cert : Certificate
-  server_sign_priv : @sm2.PrivateKey
-  server_sign_cert : Certificate
-  server_enc_priv : @sm2.PrivateKey
-  server_enc_cert : Certificate
-  client_sign_priv : @sm2.PrivateKey
-  client_sign_cert : Certificate
-  client_enc_priv : @sm2.PrivateKey
-  client_enc_cert : Certificate
-}
+type TestPki
+pub fn TestPki::ca_cert(Self) -> Certificate
+pub fn TestPki::ca_priv(Self) -> @sm2.PrivateKey
+pub fn TestPki::client_enc_cert(Self) -> Certificate
+pub fn TestPki::client_enc_priv(Self) -> @sm2.PrivateKey
+pub fn TestPki::client_sign_cert(Self) -> Certificate
+pub fn TestPki::client_sign_priv(Self) -> @sm2.PrivateKey
+pub fn TestPki::server_enc_cert(Self) -> Certificate
+pub fn TestPki::server_enc_priv(Self) -> @sm2.PrivateKey
+pub fn TestPki::server_sign_cert(Self) -> Certificate
+pub fn TestPki::server_sign_priv(Self) -> @sm2.PrivateKey
 
 // Type aliases
 

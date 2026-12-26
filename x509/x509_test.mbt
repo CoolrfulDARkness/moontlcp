@@ -21,51 +21,63 @@ fn flip_byte_in_cert(raw : Bytes, idx : Int32) -> Bytes {
 test "generate_test_pki DER/PEM round-trip and dual-cert verification succeed" {
   let pki = @x509.generate_test_pki(b"moontlcp-test-seed-01")
   // Verify CA self-signature and metadata
-  assert_true(pki.ca_cert.is_ca)
-  assert_eq(pki.ca_cert.subject_cn, "MoonTLCP Test Root CA")
-  assert_eq(pki.ca_cert.issuer_cn, "MoonTLCP Test Root CA")
-  assert_eq(pki.ca_cert.signature_oid, @der.OID_SM2_SIGN_SM3)
-  pki.ca_cert.verify_issued_by(pki.ca_cert)
+  assert_true(pki.ca_cert().is_ca)
+  assert_eq(pki.ca_cert().subject_cn, "MoonTLCP Test Root CA")
+  assert_eq(pki.ca_cert().issuer_cn, "MoonTLCP Test Root CA")
+  assert_eq(pki.ca_cert().signature_oid, @der.OID_SM2_SIGN_SM3)
+  pki.ca_cert().verify_issued_by(pki.ca_cert())
 
   // Verify server & client certs directly against CA
-  assert_true(!pki.server_sign_cert.is_ca)
-  assert_true(!pki.server_enc_cert.is_ca)
-  assert_eq(pki.server_sign_cert.public_key, pki.server_sign_priv.public_key())
-  assert_eq(pki.server_enc_cert.public_key, pki.server_enc_priv.public_key())
-  assert_eq(pki.client_sign_cert.public_key, pki.client_sign_priv.public_key())
-  assert_eq(pki.client_enc_cert.public_key, pki.client_enc_priv.public_key())
-  pki.server_sign_cert.verify_issued_by(pki.ca_cert)
-  pki.server_enc_cert.verify_issued_by(pki.ca_cert)
-  pki.client_sign_cert.verify_issued_by(pki.ca_cert)
-  pki.client_enc_cert.verify_issued_by(pki.ca_cert)
+  assert_true(!pki.server_sign_cert().is_ca)
+  assert_true(!pki.server_enc_cert().is_ca)
+  assert_eq(
+    pki.server_sign_cert().public_key,
+    pki.server_sign_priv().public_key(),
+  )
+  assert_eq(
+    pki.server_enc_cert().public_key,
+    pki.server_enc_priv().public_key(),
+  )
+  assert_eq(
+    pki.client_sign_cert().public_key,
+    pki.client_sign_priv().public_key(),
+  )
+  assert_eq(
+    pki.client_enc_cert().public_key,
+    pki.client_enc_priv().public_key(),
+  )
+  pki.server_sign_cert().verify_issued_by(pki.ca_cert())
+  pki.server_enc_cert().verify_issued_by(pki.ca_cert())
+  pki.client_sign_cert().verify_issued_by(pki.ca_cert())
+  pki.client_enc_cert().verify_issued_by(pki.ca_cert())
 
   // PEM round-trip for multi-cert bundle (server sign + server enc + CA)
-  let pem_bundle = pki.server_sign_cert.to_pem() +
+  let pem_bundle = pki.server_sign_cert().to_pem() +
     "\n" +
-    pki.server_enc_cert.to_pem() +
+    pki.server_enc_cert().to_pem() +
     "\n" +
-    pki.ca_cert.to_pem()
+    pki.ca_cert().to_pem()
   let parsed = @x509.Certificate::from_pem(pem_bundle)
   assert_eq(parsed.length(), 3)
-  assert_eq(parsed[0], pki.server_sign_cert)
-  assert_eq(parsed[1], pki.server_enc_cert)
-  assert_eq(parsed[2], pki.ca_cert)
+  assert_eq(parsed[0], pki.server_sign_cert())
+  assert_eq(parsed[1], pki.server_enc_cert())
+  assert_eq(parsed[2], pki.ca_cert())
 
   // TLCP dual-cert verification for server and client bundles
   let server_bundle = @x509.parse_and_verify_dual_certs(
-    [pki.server_sign_cert.raw_der, pki.server_enc_cert.raw_der],
-    [pki.ca_cert],
+    [pki.server_sign_cert().raw_der, pki.server_enc_cert().raw_der],
+    [pki.ca_cert()],
   )
-  assert_eq(server_bundle.sign_cert, pki.server_sign_cert)
-  assert_eq(server_bundle.enc_cert, pki.server_enc_cert)
+  assert_eq(server_bundle.sign_cert, pki.server_sign_cert())
+  assert_eq(server_bundle.enc_cert, pki.server_enc_cert())
   assert_eq(server_bundle.intermediates.length(), 0)
 
   let client_bundle = @x509.parse_and_verify_dual_certs(
-    [pki.client_sign_cert.raw_der, pki.client_enc_cert.raw_der],
-    [pki.ca_cert],
+    [pki.client_sign_cert().raw_der, pki.client_enc_cert().raw_der],
+    [pki.ca_cert()],
   )
-  assert_eq(client_bundle.sign_cert, pki.client_sign_cert)
-  assert_eq(client_bundle.enc_cert, pki.client_enc_cert)
+  assert_eq(client_bundle.sign_cert, pki.client_sign_cert())
+  assert_eq(client_bundle.enc_cert, pki.client_enc_cert())
 }
 
 ///|
@@ -74,8 +86,8 @@ test "swapped dual certificates are strictly rejected" {
   // Put encryption cert at [0] and signing cert at [1]
   let err = catch_x509(() => {
     @x509.parse_and_verify_dual_certs(
-      [pki.server_enc_cert.raw_der, pki.server_sign_cert.raw_der],
-      [pki.ca_cert],
+      [pki.server_enc_cert().raw_der, pki.server_sign_cert().raw_der],
+      [pki.ca_cert()],
     )
   })
   assert_true(err is Some(@x509.X509Error::DualCertMismatch(_)))
@@ -83,16 +95,16 @@ test "swapped dual certificates are strictly rejected" {
   // Put two signing certs -> enc_cert slot [1] fails with DualCertMismatch
   let err2 = catch_x509(() => {
     @x509.parse_and_verify_dual_certs(
-      [pki.server_sign_cert.raw_der, pki.client_sign_cert.raw_der],
-      [pki.ca_cert],
+      [pki.server_sign_cert().raw_der, pki.client_sign_cert().raw_der],
+      [pki.ca_cert()],
     )
   })
   assert_true(err2 is Some(@x509.X509Error::DualCertMismatch(_)))
 
   // Fewer than 2 certs rejected with InvalidCertCount
   let err3 = catch_x509(() => {
-    @x509.parse_and_verify_dual_certs([pki.server_sign_cert.raw_der], [
-      pki.ca_cert,
+    @x509.parse_and_verify_dual_certs([pki.server_sign_cert().raw_der], [
+      pki.ca_cert(),
     ])
   })
   assert_true(err3 is Some(@x509.X509Error::InvalidCertCount(1)))
@@ -101,7 +113,7 @@ test "swapped dual certificates are strictly rejected" {
 ///|
 test "tampering single byte in tbs_der fails SM2 signature verification" {
   let pki = @x509.generate_test_pki(b"tamper-test")
-  let raw = pki.server_sign_cert.raw_der
+  let raw = pki.server_sign_cert().raw_der
   // Locate the UTF-8 byte 's' of "server.moontlcp.local" inside raw_der and flip 1 bit
   let mut target = -1
   for i = 0; i + 6 < raw.length(); i = i + 1 {
@@ -120,15 +132,15 @@ test "tampering single byte in tbs_der fails SM2 signature verification" {
   let tampered_cert = @x509.Certificate::from_der(tampered_der)
   // Direct verify_issued_by must reject with InvalidSignature
   assert_true(
-    catch_x509(() => tampered_cert.verify_issued_by(pki.ca_cert))
+    catch_x509(() => tampered_cert.verify_issued_by(pki.ca_cert()))
     is Some(@x509.X509Error::InvalidSignature),
   )
   // Dual-cert verification must also reject tampered cert
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [tampered_der, pki.server_enc_cert.raw_der],
-        [pki.ca_cert],
+        [tampered_der, pki.server_enc_cert().raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::InvalidSignature),
@@ -144,7 +156,7 @@ test "untrusted CA, empty trust_anchors, and non-CA issuer are rejected" {
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki_a.server_sign_cert.raw_der, pki_a.server_enc_cert.raw_der],
+        [pki_a.server_sign_cert().raw_der, pki_a.server_enc_cert().raw_der],
         [],
       )
     })
@@ -177,18 +189,18 @@ test "untrusted CA, empty trust_anchors, and non-CA issuer are rejected" {
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki_a.server_sign_cert.raw_der, pki_a.server_enc_cert.raw_der],
+        [pki_a.server_sign_cert().raw_der, pki_a.server_enc_cert().raw_der],
         [rogue_ca],
       )
     })
     is Some(@x509.X509Error::ChainVerificationFailed(_)),
   )
-  // Same CN but different CA key (pki_b.ca_cert) -> InvalidSignature
+  // Same CN but different CA key (pki_b.ca_cert()) -> InvalidSignature
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki_a.server_sign_cert.raw_der, pki_a.server_enc_cert.raw_der],
-        [pki_b.ca_cert],
+        [pki_a.server_sign_cert().raw_der, pki_a.server_enc_cert().raw_der],
+        [pki_b.ca_cert()],
       )
     })
     is Some(@x509.X509Error::InvalidSignature),
@@ -199,7 +211,7 @@ test "untrusted CA, empty trust_anchors, and non-CA issuer are rejected" {
     {
       serial: 77UL,
       subject_cn: "forged.local",
-      issuer_cn: pki_a.server_sign_cert.subject_cn,
+      issuer_cn: pki_a.server_sign_cert().subject_cn,
       not_before: "260101000000Z",
       not_after: "360101000000Z",
       is_ca: false,
@@ -213,11 +225,11 @@ test "untrusted CA, empty trust_anchors, and non-CA issuer are rejected" {
         crl_sign: false,
       },
     },
-    pki_b.server_sign_priv.public_key(),
-    pki_a.server_sign_priv,
+    pki_b.server_sign_priv().public_key(),
+    pki_a.server_sign_priv(),
   )
   assert_true(
-    catch_x509(() => forged_leaf.verify_issued_by(pki_a.server_sign_cert))
+    catch_x509(() => forged_leaf.verify_issued_by(pki_a.server_sign_cert()))
     is Some(@x509.X509Error::NotCa),
   )
 
@@ -485,8 +497,8 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki.ca_cert.raw_der, pki.server_enc_cert.raw_der],
-        [pki.ca_cert],
+        [pki.ca_cert().raw_der, pki.server_enc_cert().raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::BadKeyUsage(_)),
@@ -496,8 +508,8 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki.server_sign_cert.raw_der, pki.ca_cert.raw_der],
-        [pki.ca_cert],
+        [pki.server_sign_cert().raw_der, pki.ca_cert().raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::BadKeyUsage(_)),
@@ -509,7 +521,7 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
     {
       serial: 101UL,
       subject_cn: "Tricky Sub-CA",
-      issuer_cn: pki.ca_cert.subject_cn,
+      issuer_cn: pki.ca_cert().subject_cn,
       not_before: "260101000000Z",
       not_after: "360101000000Z",
       is_ca: true,
@@ -524,13 +536,13 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
       },
     },
     tricky_ca_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
   )
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [tricky_ca.raw_der, pki.server_enc_cert.raw_der],
-        [pki.ca_cert],
+        [tricky_ca.raw_der, pki.server_enc_cert().raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::BadKeyUsage(_)),
@@ -538,8 +550,8 @@ test "CA certificate masquerading as signing or encryption leaf cert is rejected
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [pki.server_sign_cert.raw_der, tricky_ca.raw_der],
-        [pki.ca_cert],
+        [pki.server_sign_cert().raw_der, tricky_ca.raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::BadKeyUsage(_)),
@@ -621,11 +633,11 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   let crit_codesign_der = build_custom_test_cert(
     201UL,
     None,
-    pki.ca_cert.subject_cn,
+    pki.ca_cert().subject_cn,
     None,
     "codesign.local",
     leaf_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
     exts => {
       let eku = @der.DerWriter::new()
       eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.3"))
@@ -645,11 +657,11 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   let malformed_eku_der = build_custom_test_cert(
     202UL,
     None,
-    pki.ca_cert.subject_cn,
+    pki.ca_cert().subject_cn,
     None,
     "bad-eku.local",
     leaf_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
     exts => {
       exts.write_sequence(e => {
         e.write_oid(@der.OID_EXT_KEY_USAGE)
@@ -666,11 +678,11 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   let empty_eku_der = build_custom_test_cert(
     203UL,
     None,
-    pki.ca_cert.subject_cn,
+    pki.ca_cert().subject_cn,
     None,
     "empty-eku.local",
     leaf_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
     exts => {
       let eku = @der.DerWriter::new()
       eku.write_sequence(_ => ())
@@ -689,11 +701,11 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   let email_leaf_der = build_custom_test_cert(
     204UL,
     None,
-    pki.ca_cert.subject_cn,
+    pki.ca_cert().subject_cn,
     None,
     "mail.local",
     leaf_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
     exts => {
       let eku = @der.DerWriter::new()
       eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.4"))
@@ -706,8 +718,8 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   assert_true(
     catch_x509(() => {
       @x509.parse_and_verify_dual_certs(
-        [email_leaf_der, pki.server_enc_cert.raw_der],
-        [pki.ca_cert],
+        [email_leaf_der, pki.server_enc_cert().raw_der],
+        [pki.ca_cert()],
       )
     })
     is Some(@x509.X509Error::BadKeyUsage(_)),
@@ -717,11 +729,11 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
   let tls_leaf_der = build_custom_test_cert(
     205UL,
     None,
-    pki.ca_cert.subject_cn,
+    pki.ca_cert().subject_cn,
     None,
     "tls.local",
     leaf_priv.public_key(),
-    pki.ca_priv,
+    pki.ca_priv(),
     exts => {
       let eku = @der.DerWriter::new()
       eku.write_sequence(s => s.write_oid("1.3.6.1.5.5.7.3.1"))
@@ -733,8 +745,8 @@ test "RFC 5280 critical/malformed ExtendedKeyUsage enforcement" {
     },
   )
   let bundle = @x509.parse_and_verify_dual_certs(
-    [tls_leaf_der, pki.server_enc_cert.raw_der],
-    [pki.ca_cert],
+    [tls_leaf_der, pki.server_enc_cert().raw_der],
+    [pki.ca_cert()],
   )
   assert_eq(bundle.sign_cert.subject_cn, "tls.local")
 }

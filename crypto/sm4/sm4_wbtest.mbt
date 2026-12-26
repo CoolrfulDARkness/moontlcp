@@ -178,6 +178,87 @@ fn ref_ctr_crypt(rk : FixedArray[UInt32], iv : Bytes, data : Bytes) -> Bytes {
 }
 
 ///|
+fn ref_ghash_mul(x : Bytes, y : Bytes) -> Bytes {
+  let z = FixedArray::make(16, b'\x00')
+  let v = FixedArray::make(16, b'\x00')
+  for i = 0; i < 16; i = i + 1 {
+    v[i] = y[i]
+  }
+  for i = 0; i < 128; i = i + 1 {
+    let byte_idx = i / 8
+    let bit_idx = 7 - i % 8
+    if ((x[byte_idx].to_int() >> bit_idx) & 1) == 1 {
+      for j = 0; j < 16; j = j + 1 {
+        z[j] = (z[j].to_int() ^ v[j].to_int()).to_byte()
+      }
+    }
+    let lsb = v[15].to_int() & 1
+    let mut carry = 0
+    for j = 0; j < 16; j = j + 1 {
+      let cur = v[j].to_int()
+      let next_carry = cur & 1
+      v[j] = ((cur >> 1) | (carry << 7)).to_byte()
+      carry = next_carry
+    }
+    if lsb == 1 {
+      v[0] = (v[0].to_int() ^ 0xE1).to_byte()
+    }
+  }
+  Bytes::from_array(z)
+}
+
+///|
+fn ref_ghash_update(h : Bytes, acc : Bytes, data : Bytes) -> Bytes {
+  let y = FixedArray::make(16, b'\x00')
+  for i = 0; i < 16; i = i + 1 {
+    y[i] = acc[i]
+  }
+  let blk = FixedArray::make(16, b'\x00')
+  let mut off = 0
+  while off < data.length() {
+    let take = if data.length() - off < 16 { data.length() - off } else { 16 }
+    for i = 0; i < 16; i = i + 1 {
+      blk[i] = if i < take { data[off + i] } else { b'\x00' }
+      y[i] = (y[i].to_int() ^ blk[i].to_int()).to_byte()
+    }
+    let next = ref_ghash_mul(Bytes::from_array(y), h)
+    for i = 0; i < 16; i = i + 1 {
+      y[i] = next[i]
+    }
+    off = off + take
+  }
+  Bytes::from_array(y)
+}
+
+///|
+fn ref_gcm_j0(h : Bytes, nonce : Bytes) -> Bytes {
+  let j0 = FixedArray::make(16, b'\x00')
+  if nonce.length() == 12 {
+    for i = 0; i < 12; i = i + 1 {
+      j0[i] = nonce[i]
+    }
+    j0[15] = b'\x01'
+  } else {
+    let padded_len = (nonce.length() + 15) / 16 * 16
+    let buf = FixedArray::make(padded_len + 16, b'\x00')
+    for i = 0; i < nonce.length(); i = i + 1 {
+      buf[i] = nonce[i]
+    }
+    write_be64_arr(buf, padded_len + 8, nonce.length().to_uint64() << 3)
+    let zeros = FixedArray::make(16, b'\x00')
+    let y = ref_ghash_update(
+      h,
+      Bytes::from_array(zeros),
+      Bytes::from_array(buf),
+    )
+    for i = 0; i < 16; i = i + 1 {
+      j0[i] = y[i]
+    }
+  }
+  Bytes::from_array(j0)
+}
+
+///|
 fn ref_gcm_encrypt(
   rk : FixedArray[UInt32],
   nonce : Bytes,
@@ -186,11 +267,8 @@ fn ref_gcm_encrypt(
 ) -> (Bytes, Bytes) {
   let h = FixedArray::make(16, b'\x00')
   ref_encrypt_block(rk, h)
-  let j0 = FixedArray::make(16, b'\x00')
-  for i = 0; i < 12; i = i + 1 {
-    j0[i] = nonce[i]
-  }
-  j0[15] = b'\x01'
+  let h_bytes = Bytes::from_array(h)
+  let j0 = ref_gcm_j0(h_bytes, nonce)
   let ctr = FixedArray::make(16, b'\x00')
   for i = 0; i < 16; i = i + 1 {
     ctr[i] = j0[i]
@@ -213,16 +291,13 @@ fn ref_gcm_encrypt(
     off = off + take
   }
   let ct_bytes = Bytes::from_array(ct)
-  let h_hi = read_be64_arr(h, 0)
-  let h_lo = read_be64_arr(h, 8)
-  let (y1h, y1l) = ghash_update_bytes(h_hi, h_lo, 0UL, 0UL, aad)
-  let (y2h, y2l) = ghash_update_bytes(h_hi, h_lo, y1h, y1l, ct_bytes)
-  let len_hi = aad.length().to_uint64() << 3
-  let len_lo = ct_bytes.length().to_uint64() << 3
-  let (sh, sl) = ghash_mul(y2h ^ len_hi, y2l ^ len_lo, h_hi, h_lo)
-  let s = FixedArray::make(16, b'\x00')
-  write_be64_arr(s, 0, sh)
-  write_be64_arr(s, 8, sl)
+  let zeros = FixedArray::make(16, b'\x00')
+  let y1 = ref_ghash_update(h_bytes, Bytes::from_array(zeros), aad)
+  let y2 = ref_ghash_update(h_bytes, y1, ct_bytes)
+  let len_blk = FixedArray::make(16, b'\x00')
+  write_be64_arr(len_blk, 0, aad.length().to_uint64() << 3)
+  write_be64_arr(len_blk, 8, ct_bytes.length().to_uint64() << 3)
+  let y3 = ref_ghash_update(h_bytes, y2, Bytes::from_array(len_blk))
   let mask = FixedArray::make(16, b'\x00')
   for i = 0; i < 16; i = i + 1 {
     mask[i] = j0[i]
@@ -230,7 +305,7 @@ fn ref_gcm_encrypt(
   ref_encrypt_block(rk, mask)
   let tag = FixedArray::make(16, b'\x00')
   for i = 0; i < 16; i = i + 1 {
-    tag[i] = (s[i].to_int() ^ mask[i].to_int()).to_byte()
+    tag[i] = (y3[i].to_int() ^ mask[i].to_int()).to_byte()
   }
   (ct_bytes, Bytes::from_array(tag))
 }
@@ -296,5 +371,215 @@ test "SM4 bit-sliced differential vs reference oracle across unaligned lengths 0
     assert_eq(gcm_ct, ref_ct)
     assert_eq(gcm_tag, ref_tag)
     assert_eq(prod.gcm_decrypt(nonce_bytes, aad_bytes, gcm_ct, gcm_tag), pt)
+  }
+}
+
+///|
+test "SM4-GCM independent GHASH reference matches production ghash_mul" {
+  let x = FixedArray::make(16, b'\x00')
+  let y = FixedArray::make(16, b'\x00')
+  for i = 0; i < 16; i = i + 1 {
+    x[i] = ((i * 17 + 1) & 0xFF).to_byte()
+    y[i] = ((i * 29 + 7) & 0xFF).to_byte()
+  }
+  let (ph, pl) = ghash_mul(
+    read_be64_arr(x, 0),
+    read_be64_arr(x, 8),
+    read_be64_arr(y, 0),
+    read_be64_arr(y, 8),
+  )
+  let prod = FixedArray::make(16, b'\x00')
+  write_be64_arr(prod, 0, ph)
+  write_be64_arr(prod, 8, pl)
+  let ref_out = ref_ghash_mul(Bytes::from_array(x), Bytes::from_array(y))
+  assert_eq(Bytes::from_array(prod), ref_out)
+}
+
+///|
+test "SM4-GCM independent GHASH reference and non-12-byte IV / AAD boundaries" {
+  let key_bytes = b"\x01\x23\x45\x67\x89\xab\xcd\xef\xfe\xdc\xba\x98\x76\x54\x32\x10"
+  let prod = Sm4Key::new(key_bytes)
+  let ref_rk = ref_expand_key(key_bytes)
+  let iv_lens : Array[Int32] = [1, 8, 11, 12, 13, 16, 17, 32]
+  let aad_lens : Array[Int32] = [0, 1, 15, 16, 17, 31, 32]
+  let pt_lens : Array[Int32] = [0, 1, 15, 16, 17, 37]
+  for iv_len in iv_lens {
+    let iv = FixedArray::make(iv_len, b'\x00')
+    for i = 0; i < iv_len; i = i + 1 {
+      iv[i] = ((i * 29 + iv_len * 7 + 3) & 0xFF).to_byte()
+    }
+    let iv_bytes = Bytes::from_array(iv)
+    for aad_len in aad_lens {
+      let aad = FixedArray::make(aad_len, b'\x00')
+      for i = 0; i < aad_len; i = i + 1 {
+        aad[i] = ((i * 41 + aad_len * 13 + 5) & 0xFF).to_byte()
+      }
+      let aad_bytes = Bytes::from_array(aad)
+      for pt_len in pt_lens {
+        let pt = FixedArray::make(pt_len, b'\x00')
+        for i = 0; i < pt_len; i = i + 1 {
+          pt[i] = ((i * 53 + pt_len * 17 + 9) & 0xFF).to_byte()
+        }
+        let pt_bytes = Bytes::from_array(pt)
+        let (ct, tag) = prod.gcm_encrypt(iv_bytes, aad_bytes, pt_bytes)
+        let (ref_ct, ref_tag) = ref_gcm_encrypt(
+          ref_rk, iv_bytes, aad_bytes, pt_bytes,
+        )
+        assert_eq(ct, ref_ct)
+        assert_eq(tag, ref_tag)
+        assert_eq(prod.gcm_decrypt(iv_bytes, aad_bytes, ct, tag), pt_bytes)
+      }
+    }
+  }
+  // Known-answer vector for a 17-byte IV (non-96-bit J0 GHASH branch),
+  // independently cross-checked against a Python SM4-GCM reference.
+  let iv17 = b"\x00\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xff\x00"
+  let aad = b"fuzz-aad"
+  let pt = FixedArray::make(37, b'\x00')
+  for i = 0; i < 37; i = i + 1 {
+    pt[i] = i.to_byte()
+  }
+  let (ct, tag) = prod.gcm_encrypt(iv17, aad, Bytes::from_array(pt))
+  assert_eq(
+    tag, b"\x9b\x2a\x00\xf2\x47\xaf\xc0\x16\xb5\xd7\x44\x73\x8a\x40\x9f\xb6",
+  )
+  assert_eq(prod.gcm_decrypt(iv17, aad, ct, tag), Bytes::from_array(pt))
+}
+
+///|
+#cfg(target="native")
+test "SM4 V128 4-lane tau equals scalar tau (exhaustive bytes and pseudo-random words)" {
+  for b = 0; b < 256; b = b + 1 {
+    let b0 = b.reinterpret_as_uint()
+    let b1 = ((b + 64) & 0xFF).reinterpret_as_uint()
+    let b2 = ((b + 128) & 0xFF).reinterpret_as_uint()
+    let b3 = ((b + 192) & 0xFF).reinterpret_as_uint()
+    let w0 = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    let w1 = (b1 << 24) | (b2 << 16) | (b3 << 8) | b0
+    let w2 = (b2 << 24) | (b3 << 16) | (b0 << 8) | b1
+    let w3 = (b3 << 24) | (b0 << 16) | (b1 << 8) | b2
+    let v = @simd.i32x4_const(w0, w1, w2, w3)
+    let r = tau_v128(v)
+    assert_eq(@simd.i32x4_extract_lane(r, 0), tau(w0))
+    assert_eq(@simd.i32x4_extract_lane(r, 1), tau(w1))
+    assert_eq(@simd.i32x4_extract_lane(r, 2), tau(w2))
+    assert_eq(@simd.i32x4_extract_lane(r, 3), tau(w3))
+  }
+  let mut s = 0x12345678U
+  for _i = 0; _i < 1024; _i = _i + 1 {
+    s = s * 1664525U + 1013904223U
+    let w0 = s
+    let w1 = s ^ 0xA5A5A5A5U
+    let w2 = s + 0x12345678U
+    let w3 = s * 3U
+    let v = @simd.i32x4_const(w0, w1, w2, w3)
+    let r = tau_v128(v)
+    assert_eq(@simd.i32x4_extract_lane(r, 0), tau(w0))
+    assert_eq(@simd.i32x4_extract_lane(r, 1), tau(w1))
+    assert_eq(@simd.i32x4_extract_lane(r, 2), tau(w2))
+    assert_eq(@simd.i32x4_extract_lane(r, 3), tau(w3))
+  }
+}
+
+///|
+#cfg(not(target="native"))
+test "SM4 SWAR 2-lane tau equals scalar tau (exhaustive bytes and pseudo-random words)" {
+  for b = 0; b < 256; b = b + 1 {
+    let b0 = b.reinterpret_as_uint()
+    let b1 = ((b + 64) & 0xFF).reinterpret_as_uint()
+    let b2 = ((b + 128) & 0xFF).reinterpret_as_uint()
+    let b3 = ((b + 192) & 0xFF).reinterpret_as_uint()
+    let w0 = (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+    let w1 = (b1 << 24) | (b2 << 16) | (b3 << 8) | b0
+    let v = w0.to_uint64() | (w1.to_uint64() << 32)
+    let r = tau64(v)
+    assert_eq((r & 0xFFFFFFFFUL).to_uint(), tau(w0))
+    assert_eq((r >> 32).to_uint(), tau(w1))
+  }
+  let mut s = 0x12345678U
+  for _i = 0; _i < 1024; _i = _i + 1 {
+    s = s * 1664525U + 1013904223U
+    let w0 = s
+    let w1 = s ^ 0xA5A5A5A5U
+    let v = w0.to_uint64() | (w1.to_uint64() << 32)
+    let r = tau64(v)
+    assert_eq((r & 0xFFFFFFFFUL).to_uint(), tau(w0))
+    assert_eq((r >> 32).to_uint(), tau(w1))
+  }
+}
+
+///|
+test "SM4 parallel block path matches scalar reference for 0..=40 blocks" {
+  let key_bytes = b"\x01\x23\x45\x67\x89\xab\xcd\xef\xfe\xdc\xba\x98\x76\x54\x32\x10"
+  let prod = Sm4Key::new(key_bytes)
+  for nblocks = 0; nblocks <= 40; nblocks = nblocks + 1 {
+    let len = nblocks * 16
+    let src = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      src[i] = ((i * 37 + nblocks * 11 + 3) & 0xFF).to_byte()
+    }
+    let par = FixedArray::make(len, b'\x00')
+    let ref_buf = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      par[i] = src[i]
+      ref_buf[i] = src[i]
+    }
+    prod.encrypt_blocks_inplace(par, 0, nblocks)
+    for b = 0; b < nblocks; b = b + 1 {
+      prod.encrypt_block_inplace(ref_buf, b * 16)
+    }
+    assert_eq(Bytes::from_array(par), Bytes::from_array(ref_buf))
+    let par_dec = FixedArray::make(len, b'\x00')
+    let ref_dec = FixedArray::make(len, b'\x00')
+    for i = 0; i < len; i = i + 1 {
+      par_dec[i] = ref_buf[i]
+      ref_dec[i] = ref_buf[i]
+    }
+    prod.decrypt_blocks_inplace(par_dec, 0, nblocks)
+    for b = 0; b < nblocks; b = b + 1 {
+      prod.decrypt_block_inplace(ref_dec, b * 16)
+    }
+    assert_eq(Bytes::from_array(par_dec), Bytes::from_array(ref_dec))
+    assert_eq(Bytes::from_array(par_dec), Bytes::from_array(src))
+  }
+}
+
+///|
+test "SM4 parallel block path matches scalar reference for non-zero offsets" {
+  let key_bytes = b"\x01\x23\x45\x67\x89\xab\xcd\xef\xfe\xdc\xba\x98\x76\x54\x32\x10"
+  let prod = Sm4Key::new(key_bytes)
+  let offsets : Array[Int32] = [16, 32, 48]
+  for off in offsets {
+    for nblocks = 0; nblocks <= 24; nblocks = nblocks + 1 {
+      let len = nblocks * 16
+      let total = off + len + 16
+      let src = FixedArray::make(total, b'\x00')
+      for i = 0; i < total; i = i + 1 {
+        src[i] = ((i * 37 + off * 3 + nblocks * 11 + 3) & 0xFF).to_byte()
+      }
+      let par = FixedArray::make(total, b'\x00')
+      let ref_buf = FixedArray::make(total, b'\x00')
+      for i = 0; i < total; i = i + 1 {
+        par[i] = src[i]
+        ref_buf[i] = src[i]
+      }
+      prod.encrypt_blocks_inplace(par, off, nblocks)
+      for b = 0; b < nblocks; b = b + 1 {
+        prod.encrypt_block_inplace(ref_buf, off + b * 16)
+      }
+      assert_eq(Bytes::from_array(par), Bytes::from_array(ref_buf))
+      let par_dec = FixedArray::make(total, b'\x00')
+      let ref_dec = FixedArray::make(total, b'\x00')
+      for i = 0; i < total; i = i + 1 {
+        par_dec[i] = ref_buf[i]
+        ref_dec[i] = ref_buf[i]
+      }
+      prod.decrypt_blocks_inplace(par_dec, off, nblocks)
+      for b = 0; b < nblocks; b = b + 1 {
+        prod.decrypt_block_inplace(ref_dec, off + b * 16)
+      }
+      assert_eq(Bytes::from_array(par_dec), Bytes::from_array(ref_dec))
+      assert_eq(Bytes::from_array(par_dec), Bytes::from_array(src))
+    }
   }
 }

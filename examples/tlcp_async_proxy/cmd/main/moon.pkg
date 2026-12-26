@@ -4,6 +4,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "CoolrfulDARkness/moontlcp",
   "CoolrfulDARkness/moontlcp/handshake",
+  "CoolrfulDARkness/moontlcp/state",
   "CoolrfulDARkness/tlcp_async_proxy" @proxy,
 }
 

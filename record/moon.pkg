@@ -3,3 +3,7 @@ import {
   "CoolrfulDARkness/moontlcp/crypto/sm3",
   "CoolrfulDARkness/moontlcp/crypto/sm4",
 }
+
+import {
+  "moonbitlang/core/quickcheck",
+} for "test"

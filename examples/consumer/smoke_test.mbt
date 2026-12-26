@@ -31,10 +31,10 @@ test "published SM3, SM4-GCM, and SM2 primitives work end-to-end" {
   // 3. SM2 Sign/Verify and ASN.1 Encrypt/Decrypt
   let pki = @moontlcp.generate_test_pki(b"consumer-sm2-seed")
   let sm2_id = b"1234567812345678"
-  let sig = @moontlcp.sm2_sign_der(pki.server_sign_priv, sm2_id, plaintext)
+  let sig = @moontlcp.sm2_sign_der(pki.server_sign_priv(), sm2_id, plaintext)
   assert_true(
     @moontlcp.sm2_verify_der(
-      pki.server_sign_cert.public_key,
+      pki.server_sign_cert().public_key,
       sm2_id,
       plaintext,
       sig,
@@ -42,32 +42,32 @@ test "published SM3, SM4-GCM, and SM2 primitives work end-to-end" {
   )
   assert_true(
     !@moontlcp.sm2_verify_der(
-      pki.server_sign_cert.public_key,
+      pki.server_sign_cert().public_key,
       sm2_id,
       b"tampered",
       sig,
     ),
   )
   let sm2_ct = @moontlcp.sm2_encrypt_asn1(
-    pki.server_enc_cert.public_key,
+    pki.server_enc_cert().public_key,
     plaintext,
     b"consumer-enc-seed",
   )
-  assert_eq(@moontlcp.sm2_decrypt_asn1(pki.server_enc_priv, sm2_ct), plaintext)
+  assert_eq(@moontlcp.sm2_decrypt_asn1(pki.server_enc_priv(), sm2_ct), plaintext)
 }
 
 ///|
 test "published TLCP 1.1 handshake config and bidirectional encrypted transport" {
   let pki = @moontlcp.generate_test_pki(b"consumer-tlcp-seed")
   let client_cfg = @state.ClientConfig::new(
-    [pki.ca_cert],
+    [pki.ca_cert()],
     b"consumer-client-seed",
   )
   let server_cfg = @state.ServerConfig::new(
-    pki.server_sign_cert,
-    pki.server_sign_priv,
-    pki.server_enc_cert,
-    pki.server_enc_priv,
+    pki.server_sign_cert(),
+    pki.server_sign_priv(),
+    pki.server_enc_cert(),
+    pki.server_enc_priv(),
     b"consumer-server-seed",
   )
   let client = @moontlcp.new_client(client_cfg)
@@ -103,24 +103,17 @@ test "published SM9 BN256 KGC key extraction and Sign/Verify round-trip" {
 ///|
 test "published stateless wire dissectors inspect_record and inspect_handshake" {
   let pki = @moontlcp.generate_test_pki(b"consumer-inspect-seed")
-  let client = @moontlcp.new_client({
-    trust_anchors: [pki.ca_cert],
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    client_certs: None,
-    resume_session: None,
-    seed: b"consumer-inspect-c",
-  })
-  let server = @moontlcp.new_server({
-    sign_cert: pki.server_sign_cert,
-    sign_priv: pki.server_sign_priv,
-    enc_cert: pki.server_enc_cert,
-    enc_priv: pki.server_enc_priv,
-    cipher_suites: [@handshake.EccSm4GcmSm3],
-    require_client_cert: false,
-    client_trust_anchors: [],
-    session_store: None,
-    seed: b"consumer-inspect-s",
-  })
+  let client = @moontlcp.new_client(@state.ClientConfig::new(
+    [pki.ca_cert()],
+    b"consumer-inspect-c",
+  ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_client_certs(None).with_resume_session(None))
+  let server = @moontlcp.new_server(@state.ServerConfig::new(
+    pki.server_sign_cert(),
+    pki.server_sign_priv(),
+    pki.server_enc_cert(),
+    pki.server_enc_priv(),
+    b"consumer-inspect-s",
+  ).with_cipher_suites([@handshake.EccSm4GcmSm3]).with_require_client_cert(false).with_client_trust_anchors([]).with_session_store(None))
   // Flight 1: ClientHello via inspect_record + inspect_handshake
   let flight1 = client.start_handshake()
   let rec1 = @moontlcp.inspect_record(flight1[:])
