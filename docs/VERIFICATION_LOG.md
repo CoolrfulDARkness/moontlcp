@@ -127,6 +127,13 @@ flowchart LR
 - **其余可行 P3**：P3-1 新增独立 GHASH 参考实现、非 12 字节 IV/AAD 差分与 17 字节 IV 已知答案 tag 测试；P3-2 新增 3/4 字节 DER 长度编码往返测试；P3-3 加固 `harness/tongsuo_peer.mjs` 精确行匹配、空 expected 报错、`fed.failed` 检查、`expectPeerCn` 空值校验与负向 mTLS 测试，`harness/interop_tongsuo.py` 增加端口锁、唯一 `--seed`、stderr 临时文件与协商 suite 断言；P3-4 将 `moon.mod` 与示例依赖版本更新为 `0.5.0`；P3-7 新增 `crypto/sm4/sm4_bench_wbtest.mbt`（`tau`/`tau64`/`tau_v128` 微基准）；P3-8 新增非零 off 并行 block 差分测试。
 - **回归门禁**：`moon fmt --check` 通过；`moon info` 后 `.mbti` 仅包含 P0-1 封装/访问器/构造器变更，无既有公开方法删除；`moon check -d` 0 警告；三端全量 **200/200 PASS**（Wasm / JS / Native MSVC，0 失败）。
 
+### 案例 14：Tongsuo 8.4.0 ECDHE mTLCP 实时互操作 CI 验证与 `CertificateVerify` 摘要修复
+
+- **实时 CI 结果**：PR #5（`feat/v0.5.0`）的 GitHub Actions 作业 `tongsuo-tlcp-interop` 在 Linux 上真实运行 Tongsuo 8.4.0（`enable-ntls`）⇄ MoonTLCP，日志输出 `ALL 8/8 LIVE TONGSUO (enable-ntls) <-> MOONTCLP TLCP 1.1 HANDSHAKES + ECDHE mTLS STRESS PASSED!`，覆盖 `ECC-SM2-SM4-GCM-SM3`、`ECC-SM2-SM4-CBC-SM3`、`ECDHE-SM2-SM4-GCM-SM3`、`ECDHE-SM2-SM4-CBC-SM3` 四套件 × 双方向、ECDHE mTLCP 双向认证、8 记录长连接与 4 并发连接 × 8 记录压测；同次 CI 的 Linux / Windows 全量测试作业亦全部通过。
+- **`CertificateVerify` 签名内容修复（`state/client.mbt`、`state/server.mbt`）**：此前客户端/服务端在 ECDHE mTLCP 中对原始握手 transcript 字节直接做 SM2 签名，与 TLCP 1.1（GM/T 0024）及 Tongsuo/OpenSSL 实现不一致，导致 Tongsuo `s_server`/`s_client` 在 mTLS 握手时拒绝 `CertificateVerify`。修复为对 `SM3(transcript)` 摘要（`self.transcript.hash()`）签名，`handshake/key_schedule.mbt` 注释同步更新；修复后 ECDHE mTLS 双向握手与压测全部通过。
+- **互操作 Harness 修复（`harness/interop_tongsuo.py`）**：Tongsuo `s_server`/`s_client` 的 `-cipher` 需要连字符显示名（如 `ECC-SM2-SM4-GCM-SM3`），而 `--suite` 参数使用下划线名；此前直接透传导致 ECDHE 套件协商失败。修复为 `-cipher` 传显示名、`--suite` 传下划线名，并在 mTLS 握手失败时打印 `s_server` stderr 以便定位。
+- **回归门禁**：三端全量 **200/200 PASS**（Wasm / JS / Native MSVC，0 失败）；PR #5 CI（Linux / Windows / Tongsuo）全部 success。
+
 ---
 
 ## 3. 可复现验证命令清单
