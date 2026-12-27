@@ -1,7 +1,7 @@
 # MoonTLCP 安全审计与对抗加固报告（Security Audit Report）
 
 > 审计范围：`CoolrfulDARkness/moontlcp` 全仓（`crypto/{ct,sm3,sm4,sm2}`、`x509/{der,.}`、`record`、`handshake`、`state`、`sm9/*`、`web_api`）  
-> 审计方法：白盒密码学与协议状态机红队代码审查 + 自动化对抗回归（`state/adversarial_test.mbt` 27 项 TLCP 对抗用例 + `x509/x509_test.mbt` RFC 5280 扩展/链深度/完整 DN 对抗用例 + `sm9/*_test.mbt` SM9 畸形点/子群/IND-CCA2 对抗用例）+ OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍 + Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向 4/4 实时 TCP TLCP 1.1 互操作。
+> 审计方法：白盒密码学与协议状态机红队代码审查 + 自动化对抗回归（`state/adversarial_test.mbt` 27 项 TLCP 对抗用例 + `x509/x509_test.mbt` RFC 5280 扩展/链深度/完整 DN 对抗用例 + `sm9/*_test.mbt` SM9 畸形点/子群/IND-CCA2 对抗用例）+ OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍 + Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向 8/8 实时 TCP TLCP 1.1 互操作（含 ECDHE mTLS 长连接/多连接压测）。
 
 ---
 
@@ -12,7 +12,7 @@
 | **内存与类型安全** | 100% 纯 MoonBit，零 C/FFI、零 `unsafe`、零外部依赖 | `moon.mod`、`moon check -d`（0 warnings） |
 | **TLCP 1.1 协议对抗回归** | **27/27 PASS**（覆盖密文/Tag/Padding/Nonce 篡改、版本降级、双证互换、伪造签名、重放、DoS、mTLCP 复用隔离、空 PRNG 种子 Fail-Closed） | `state/adversarial_test.mbt` |
 | **SM9 BN256 密码对抗回归** | **全量 PASS**（覆盖非曲线点、超界坐标、无穷远点、wrong-twist、G2 cofactor 攻击、伪造签名/确认标签、IND-CCA2 统一报错、弱熵/超大 KDF 拒绝） | `sm9/{ec,sign,keyex,enc}/*_test.mbt` |
-| **跨语言互操作对拍** | **OpenSSL 3.5.6 双向 8/8 PASS** + **Tongsuo 8.4.0 `enable-ntls` Linux CI 双向 4/4 实时 TCP TLCP 1.1 PASS**（SM3/SM4/SM2/X.509 双证书链 + GCM/CBC 实网握手） | `harness/interop_openssl.py`、`harness/interop_tongsuo.py` |
+| **跨语言互操作对拍** | **OpenSSL 3.5.6 双向 8/8 PASS** + **Tongsuo 8.4.0 `enable-ntls` Linux CI 双向 8/8 实时 TCP TLCP 1.1 PASS**（SM3/SM4/SM2/X.509 双证书链 + GCM/CBC 实网握手 + ECDHE mTLS 长连接/多连接压测） | `harness/interop_openssl.py`、`harness/interop_tongsuo.py` |
 | **核心密码零重复与零表审计** | **0 处重复实现、0 个运行时 SM4 S-box 表**（全仓唯一 `crypto/sm3` 压缩核、唯一 4-lane SWAR 零查表 bit-sliced `crypto/sm4` 核、唯一 `crypto/ct` 原语） | `docs/ARCHITECTURE.md` §1.1、`docs/CONSTANT_TIME.md` |
 
 ---

@@ -122,6 +122,24 @@ def find_tongsuo() -> str | None:
     return None
 
 
+_SENSITIVE_FLAGS = {"--client-sign-priv-hex", "--client-enc-priv-hex", "--sign-priv-hex", "--enc-priv-hex", "--seed"}
+
+
+def _mask_cmd(cmd: list[str]) -> str:
+    masked: list[str] = []
+    redact_next = False
+    for arg in cmd:
+        if redact_next:
+            masked.append("<redacted>")
+            redact_next = False
+        elif arg in _SENSITIVE_FLAGS:
+            masked.append(arg)
+            redact_next = True
+        else:
+            masked.append(arg)
+    return " ".join(masked)
+
+
 def run_cmd(
     cmd: list[str],
     *,
@@ -132,7 +150,7 @@ def run_cmd(
     res = subprocess.run(cmd, cwd=cwd, input=inp, capture_output=True, timeout=timeout)
     if res.returncode != 0:
         raise RuntimeError(
-            f"Command failed ({res.returncode}): {' '.join(cmd)}\n"
+            f"Command failed ({res.returncode}): {_mask_cmd(cmd)}\n"
             f"STDOUT:\n{res.stdout.decode(errors='replace')}\n"
             f"STDERR:\n{res.stderr.decode(errors='replace')}"
         )
@@ -651,17 +669,19 @@ def test_moontlcp_server_vs_tongsuo_client(
             ]
         )
 
+    err_file = tempfile.TemporaryFile()
     srv = subprocess.Popen(
         srv_cmd,
         cwd=ROOT,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=err_file,
     )
     try:
         assert srv.stdout is not None
         first_line = srv.stdout.readline().decode("utf-8", errors="replace").strip()
         if not first_line.startswith("LISTENING "):
-            err_out = srv.stderr.read().decode(errors="replace") if srv.stderr else ""
+            err_file.seek(0)
+            err_out = err_file.read().decode(errors="replace")
             raise RuntimeError(
                 f"MoonTLCP server failed to start: stdout={first_line!r}, stderr={err_out}"
             )
@@ -706,7 +726,9 @@ def test_moontlcp_server_vs_tongsuo_client(
             ]
             clients = [f.result() for f in futures]
 
-        srv_out, srv_err = srv.communicate(timeout=60)
+        srv_out, _ = srv.communicate(timeout=60)
+        err_file.seek(0)
+        srv_err = err_file.read()
         if srv.returncode != 0:
             raise RuntimeError(
                 f"MoonTLCP server failed ({srv.returncode}):\n"
@@ -758,6 +780,10 @@ def test_moontlcp_server_vs_tongsuo_client(
                 srv.wait(timeout=3)
             except subprocess.TimeoutExpired:
                 srv.kill()
+        try:
+            err_file.close()
+        except Exception:
+            pass
 
 
 def run_stress_matrix(

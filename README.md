@@ -147,7 +147,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 以下为本机（Windows AMD64，MoonBit `0.1.20261218` / `moonc v1.0.0-rc3`，MSVC Build Tools 2022）**28 项统一基准**（19 项 TLCP + 9 项 SM9 BN256）在 2026-12-25 的 **3 次独立运行均值 ± 标准差**（每次 `moon bench` 10 组采样；可通过 `moon bench --release --target wasm -p bench` / `moon bench --release --target native -p bench` 复现；**v0.5.0 新增 8/16-block 并行 bit-sliced SM4 路径，SM4-ECB/CTR/CBC 解密/GCM 与 `.wasm` 尺寸前后对比、原始输出摘要详见 [`docs/BENCHMARK_COMPARISON.md`](docs/BENCHMARK_COMPARISON.md) 与 [`docs/BENCHMARK_RAW_RC3.md`](docs/BENCHMARK_RAW_RC3.md)**）：
 
-> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；当前记录基准为 `0.1.20261218`（`moonc v1.0.0-rc3+59b6157b9`），CI 校验实际版本包含该字符串，不一致时输出 `::warning::` 提示（不阻断构建）。README 文本不参与该检查。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以“记录 + 漂移警告”代替硬性钉版。2026-12-25 在 RC3 工具链下复测：`moon fmt --check`、`moon check -d`、三端各 200 项测试、OpenSSL 8/8 双向对拍、Tongsuo 8.4.0 8/8 实时 TCP 互操作与 NOTICE 逐字比对全部通过。
+> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；当前记录基准为 `0.1.20261218`（`moonc v1.0.0-rc3+59b6157b9`），CI 校验实际版本包含该字符串，不一致时输出 `::warning::` 提示（不阻断构建）。README 文本不参与该检查。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以“记录 + 漂移警告”代替硬性钉版。2026-12-25 在 RC3 工具链下本机复测：`moon fmt --check`、`moon check -d`、三端各 200 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对通过；2026-12-26 Linux CI 复测 Tongsuo 8.4.0 8/8 实时 TCP 互操作（含 ECDHE mTLS 长连接/多连接压测）通过。
 
 | 基准项 | Wasm (`mean ± σ`, 3 runs) | Native MSVC (`mean ± σ`, 3 runs) |
 | :--- | ---: | ---: |
@@ -249,6 +249,17 @@ moontlcp/
   2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **200 项全部通过**（`-d` 表示警告即失败；含零查表 bit-sliced SM4 S-box 256 值 × 4 通道等价性、`0..=257` 非对齐长度四模式差量对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍、RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与 `harness/tongsuo_bridge` 单端点回环测试）；
   3. 静态门禁：`moon fmt --check`、`moon check -d`，以及 `moon info` 生成 `.mbti` 后 `git diff --exit-code -- '*.mbti'` 的接口契约校验；
   4. 独立实现交叉验证：`python harness/interop_openssl.py`（OpenSSL 3.5.6 双向 8/8 字节级对拍）与 `python harness/interop_tongsuo.py`（Linux CI Tongsuo 8.4.0 `enable-ntls` 双向 8/8 实时 TCP TLCP 1.1 握手 + ECDHE mTLS 长连接/多连接压测），均不依赖本项目自身实现。
+
+---
+
+## 版本迁移说明（0.4.1 → 0.5.0）
+
+`v0.5.0` 为安全加固版本，对敏感状态类型做了封装收紧（0.x 次版本允许的破坏性变更）：
+
+- `KeyBlock`、`ResumedSession`、`TestPki` 由公开字段结构体改为抽象类型：字段读取改用只读访问器（如 `KeyBlock::client_write_key()`、`TestPki::server_sign_priv()`、`ResumedSession::session_id()`），构造改用 `ResumedSession::new(...)`；`KeyBlock` / `ResumedSession` 不再派生 `Debug`。
+- `ClientConfig` / `ServerConfig` 由公开字段结构体改为抽象类型：使用 `ClientConfig::new(...)` / `ServerConfig::new(...)` 加 `with_*` 构造器（如 `with_cipher_suites`、`with_client_certs`、`with_require_client_cert`、`with_client_trust_anchors`、`with_session_store`）。
+- `ClientConn`、`ServerConn`、`Transcript`、`RecordLayer`、`Sm4Key`、`Sm3`、`SessionStore` 改为抽象类型（字段不再对外可读），既有公开方法签名保持不变。
+- 新增 `scripts/check_private_fields.py` 负向编译检查，CI 中执行，确保敏感字段访问被拒绝。
 
 ---
 

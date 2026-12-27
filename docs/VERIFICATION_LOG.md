@@ -33,7 +33,7 @@ flowchart LR
 
 ## 2. 真实抓虫与架构整合实录
 
-以下 11 个案例均为本项目研发、跨语言对拍、对抗审计与统一合并过程中真实发生并完成回归固化的工程记录：
+以下 14 个案例均为本项目研发、跨语言对拍、对抗审计与统一合并过程中真实发生并完成回归固化的工程记录：
 
 ### 案例 1：RFC 8998 Appendix A.1 SM4-GCM 向量手工录入偏差（OpenSSL 3.5.6 实时比对定位）
 
@@ -106,7 +106,7 @@ flowchart LR
   - Native 端采用 `V128` 4×32-bit lane bit-sliced `tau_v128`（一次 4 个 SM4 word / 16 字节），Wasm/JS 端采用 `UInt64` 2×32-bit lane SWAR `tau64`（一次 2 个 SM4 word / 8 字节）；两者复用与标量 `tau` 完全相同的零查表、无分支代数电路，按 16/8/4（Wasm 另加 2）block 分组调度，尾部回退到标量 `encrypt_block_inplace` / `decrypt_block_inplace`。
   - 保留既有 4-lane 标量参考实现；ECB、CBC 解密、CTR、GCM `gctr` 接入并行路径，CBC 加密因块间依赖保持标量。
   - 新增差分回归：`tau_v128` / `tau64` 对 256 字节穷举 + 1024 组伪随机 word 与标量 `tau` 逐位一致；`encrypt_blocks_inplace` / `decrypt_blocks_inplace` 对 `0..=40` block 与标量逐块实现逐位一致；既有 `0..=257` 非对齐长度四模式（ECB-PKCS#7 / CBC-PKCS#7 / CTR / GCM）对独立标量 oracle 逐位一致测试继续通过。
-  - 实测加速（RC3 `moon 0.1.20261218`，3 次独立运行均值 ± 标准差，详见 [`docs/BENCHMARK_COMPARISON.md`](BENCHMARK_COMPARISON.md) 与 [`docs/BENCHMARK_RAW_RC3.md`](BENCHMARK_RAW_RC3.md)）：Native SM4-ECB 16KB `769.30 µs → 277.04 µs`（**2.78×**）、CTR 16KB `793.20 µs → 304.94 µs`（**2.60×**）、CBC 解密 16KB `806.11 µs → 308.68 µs`（**2.61×**）、GCM 16KB `1.063 ms → 570.60 µs`（**1.86×**）；Wasm SM4-ECB 16KB `718.05 µs → 464.37 µs`（**1.55×**）、CTR 16KB `776.47 µs → 528.81 µs`（**1.47×**）、CBC 解密 16KB `801.17 µs → 525.79 µs`（**1.52×**）、GCM 16KB `1.040 ms → 801.33 µs`（**1.30×**）；CBC 加密保持串行无回退。`cmd/main/main.wasm` release 产物 `201,196 B → 208,110 B`（+6,914 B，+3.44%，含 P0-1 封装/访问器代码）。
+  - 实测加速（RC3 `moon 0.1.20261218`，3 次独立运行均值 ± 标准差，详见 [`docs/BENCHMARK_COMPARISON.md`](BENCHMARK_COMPARISON.md) 与 [`docs/BENCHMARK_RAW_RC3.md`](BENCHMARK_RAW_RC3.md)）：Native SM4-ECB 16KB `769.30 µs → 277.04 µs`（**2.78×**）、CTR 16KB `793.20 µs → 304.94 µs`（**2.60×**）、CBC 解密 16KB `806.11 µs → 308.68 µs`（**2.61×**）、GCM 16KB `1.063 ms → 570.60 µs`（**1.86×**）；Wasm SM4-ECB 16KB `718.05 µs → 464.37 µs`（**1.55×**）、CTR 16KB `776.47 µs → 528.81 µs`（**1.47×**）、CBC 解密 16KB `801.17 µs → 525.79 µs`（**1.52×**）、GCM 16KB `1.040 ms → 801.33 µs`（**1.30×**）；CBC 加密保持串行无回退。`cmd/main/main.wasm` release 产物 `201,196 B → 208,110 B`（+6,914 B，+3.44%，含 P0-1 封装/访问器代码；`4fbcc75` 后当前 HEAD 实测 208,074 B）。
 - **Tongsuo 8.4.0 ECDHE mTLCP 双向认证与长连接/多连接压测**：
   - `harness/tongsuo_bridge/bridge.mbt` 新增 `bridge_new_client_mtls` / `bridge_new_server_mtls`（双客户端证书 + `require_client_cert` + `client_trust_anchors`），`bridge_feed_in` 增量返回 `peer_cn`；`bridge_gen_test_pki` 增量返回客户端双证书；既有导出符号零变更，`.mbti` 仅新增 4 行。
   - `harness/tongsuo_peer.mjs` 支持 `--client-sign-der` / `--client-sign-priv-hex` / `--client-enc-der` / `--client-enc-priv-hex`、`--require-client-cert` / `--client-ca-der` / `--expect-peer-cn`、`--connections`、`--send-count` / `--expect-count` / `--reply-count`；`self-test` 覆盖 ECC、ECDHE mTLS、8 记录长连接与 4 并发连接 × 2 记录压测。
@@ -120,7 +120,7 @@ flowchart LR
 
 ### 案例 13：v0.5.0 红队报告修复（P2-1 / P2-2 / P0-1 / P1-6 / P3-5 及其余可行 P3）
 
-- **P2-1 `inspect_record` 截断绕过**：`record/inspect.mbt` 先调用 `inspect_record_at` 再判断 `views.length() >= MAX_INSPECT_RECORDS`，修复 1024 条后追加截断记录仍被接受的问题；`record/inspect_pbt_test.mbt` 参考遍历同步；新增 1024+1 条/4 字节截断及 5 字节头 payload 截断回归测试。
+- **P2-1 `inspect_record` 截断绕过**：`record/inspect.mbt` 先调用 `inspect_record_at` 再判断 `views.length() >= MAX_INSPECT_RECORDS`，修复 1024 条完整记录后追加截断尾部误报 `RecordOverflow(1025)` 而非 `Incomplete` 的问题；`record/inspect_pbt_test.mbt` 参考遍历同步；新增 1024+1 条/4 字节截断及 5 字节头 payload 截断回归测试。
 - **P0-1 敏感状态字段封装**：`ClientConn`、`ServerConn`、`KeyBlock`、`Transcript`、`RecordLayer`、`Sm4Key`、`Sm3`、`TestPki`、`SessionStore`、`ResumedSession`、`ClientConfig`、`ServerConfig` 改为抽象 `struct`（字段不对外可读），`Prng` 改 `priv struct`；新增 `KeyBlock` 六个只读访问器、`TestPki` 十个只读访问器、`ResumedSession` 访问器与 `ResumedSession::new`、`ClientConfig`/`ServerConfig` `with_*` 构造器；既有公开方法签名保持不变。新增 `scripts/check_private_fields.py` 负向编译检查（13 项敏感字段访问被拒绝，正向访问器/构造器片段编译通过）。
 - **P2-2 基准复测与文档修正**：RC3 下对当前 v0.5.0 与 `f8a0ce3` 基线各 3 次独立运行 28 项 `moon bench --release --target wasm/native -p bench`，并 3 次运行 OpenSSL 3.5.6 `openssl speed`；重写 `docs/BENCHMARK_COMPARISON.md`、新增 `docs/BENCHMARK_RAW_RC3.md`，记录均值/中位数/标准差、负载条件与原始输出摘要，Tongsuo/GmSSL 明确标注“未实测”。
 - **P1-6 / P3-5 文档一致性**：`README.md`、`README.mbt.md`、`docs/CONSTANT_TIME.md`、`docs/ARCHITECTURE.md` 统一为 RC3 `moon 0.1.20261218` / `moonc v1.0.0-rc3+59b6157b9`、200 项测试、28 项基准与 P0-1 封装边界说明，删除“0.1.20261119 不一致会 warning”的过时描述。
