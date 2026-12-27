@@ -1585,3 +1585,65 @@ test "adversarial 27: empty PRNG seed fails closed on both client and server" {
     @handshake.InternalError,
   )
 }
+
+///|
+test "adversarial 28: client CertificateVerify signs SM3(transcript) digest, not raw transcript" {
+  let pki = @x509.generate_test_pki(b"adv-28")
+  let client = @state.ClientConn::new(
+    @state.ClientConfig::new([pki.ca_cert()], b"adv-28-c")
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_client_certs(
+      Some(
+        (
+          pki.client_sign_cert(),
+          pki.client_sign_priv(),
+          pki.client_enc_cert(),
+          pki.client_enc_priv(),
+        ),
+      ),
+    )
+    .with_resume_session(None),
+  )
+  let server = @state.ServerConn::new(
+    @state.ServerConfig::new(
+      pki.server_sign_cert(),
+      pki.server_sign_priv(),
+      pki.server_enc_cert(),
+      pki.server_enc_priv(),
+      b"adv-28-s",
+    )
+    .with_cipher_suites([@handshake.EccSm4GcmSm3])
+    .with_require_client_cert(true)
+    .with_client_trust_anchors([pki.ca_cert()])
+    .with_session_store(None),
+  )
+  let ch_wire = client.start_handshake()
+  ignore(server.feed(ch_wire[:]))
+  let sh_wire = server.take_outbound()
+  ignore(client.feed(sh_wire[:]))
+  let c_flight = client.take_outbound()
+  let ch_recs = adv_parse_records(ch_wire)
+  let sh_recs = adv_parse_records(sh_wire)
+  let c_recs = adv_parse_records(c_flight)
+  // Transcript = every handshake message before CertificateVerify:
+  // ClientHello + server flight + client Certificate + ClientKeyExchange.
+  let parts : Array[Bytes] = [ch_recs[0].payload]
+  for i = 0; i < sh_recs.length(); i = i + 1 {
+    parts.push(sh_recs[i].payload)
+  }
+  parts.push(c_recs[0].payload)
+  parts.push(c_recs[1].payload)
+  let transcript = adv_concat(parts)
+  let (cv_type, cv_body, _) = @handshake.decode_handshake_frame(
+    c_recs[2].payload[:],
+  )
+  let cv_sig = match @handshake.decode_handshake_msg(cv_type, cv_body, false) {
+    @handshake.CertificateVerify(cv) => cv.signature
+    _ => abort("expected CertificateVerify")
+  }
+  let pubkey = pki.client_sign_cert().public_key
+  assert_true(
+    @sm2.verify_der(pubkey, @sm2.DEFAULT_SM2_ID, @sm3.sm3(transcript), cv_sig),
+  )
+  assert_false(@sm2.verify_der(pubkey, @sm2.DEFAULT_SM2_ID, transcript, cv_sig))
+}

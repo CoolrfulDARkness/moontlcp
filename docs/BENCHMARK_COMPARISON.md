@@ -85,9 +85,10 @@ v0.5.0 在 `crypto/sm4/sm4_parallel.mbt` 中新增：
 | 版本 | `cmd/main/main.wasm`（release） | 变化 |
 | :--- | ---: | ---: |
 | v0.4.1 / main（`f8a0ce3`，RC3 迁移后） | 201,196 B | — |
-| v0.5.0（当前 `feat/v0.5.0`，含 P0-1 封装修复） | 208,110 B | **+6,914 B（+3.44%）** |
+| v0.5.0（`0f3ae63`，含 P0-1 封装修复） | 208,110 B | **+6,914 B（+3.44%）** |
+| v0.5.0（当前 HEAD `74c81aa`，`CertificateVerify` 摘要修复后） | 208,074 B | **+6,878 B（+3.42%）** |
 
-构建命令：`moon build --release --target wasm cmd/main`。增量来自并行 SM4 路径（Native 的 `V128` 代码在 wasm 目标下被 `#cfg` 裁剪，Wasm 仅包含 SWAR 2-lane 路径）、新增 `#cfg` 分发逻辑，以及 P0-1 封装/只读访问器与配置构造器代码。此前报告中的 203,484 B 是 P0-1 封装修复前的单次测量值，本次以当前 HEAD 实测 208,110 B 为准。
+构建命令：`moon build --release --target wasm cmd/main`。增量来自并行 SM4 路径（Native 的 `V128` 代码在 wasm 目标下被 `#cfg` 裁剪，Wasm 仅包含 SWAR 2-lane 路径）、新增 `#cfg` 分发逻辑，以及 P0-1 封装/只读访问器与配置构造器代码。此前报告中的 203,484 B 是 P0-1 封装修复前的单次测量值；208,110 B 为 `0f3ae63` 实测值，`4fbcc75` 将 `CertificateVerify` 改为签 `SM3(transcript)` 后 `raw_bytes()` 在 release 中被裁剪，当前 HEAD 实测为 208,074 B。
 
 ## 5. 全量 28 项基准实测（v0.5.0，3 次运行均值 ± 标准差）
 

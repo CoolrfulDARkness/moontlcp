@@ -89,6 +89,9 @@ jobs:
       - name: Type-check with warnings denied
         run: moon check -d
 
+      - name: Verify sensitive state fields stay encapsulated
+        run: python3 scripts/check_private_fields.py
+
       - name: Run test suite (Wasm)
         run: moon test --target wasm -d
 
@@ -160,6 +163,10 @@ jobs:
       - name: Type-check with warnings denied
         shell: pwsh
         run: moon check -d
+
+      - name: Verify sensitive state fields stay encapsulated
+        shell: pwsh
+        run: python scripts/check_private_fields.py
 
       - name: Run test suite (Wasm)
         shell: pwsh
