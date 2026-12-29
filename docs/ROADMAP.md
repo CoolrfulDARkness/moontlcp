@@ -1,6 +1,13 @@
 # MoonTLCP 开发路线图（Roadmap）
 
-本路线图仅规划面向未来的演进里程碑（`v0.5.0 → v1.0.0+`），所有已交付能力（含 `v0.4.0` 零查表 bit-sliced 恒定时间 SM4 S-box 与 Tongsuo `enable-ntls` 双向实时 TCP TLCP 1.1 CI 互操作、`v0.3.0` 原生并发异步国密反向代理 `examples/tlcp_async_proxy/`、无状态线格式解剖 API、TLCP 1.1 全套件与 SM9 BN256）请参见 [`README.md`](../README.md) 与 [`docs/VERIFICATION_LOG.md`](VERIFICATION_LOG.md)。
+本路线图仅规划面向未来的演进里程碑（`v0.5.1 → v1.0.0+`），所有已交付能力（含 `v0.4.0` 零查表 bit-sliced 恒定时间 SM4 S-box 与 Tongsuo `enable-ntls` 双向实时 TCP TLCP 1.1 CI 互操作、`v0.3.0` 原生并发异步国密反向代理 `examples/tlcp_async_proxy/`、无状态线格式解剖 API、TLCP 1.1 全套件与 SM9 BN256）请参见 [`README.md`](../README.md) 与 [`docs/VERIFICATION_LOG.md`](VERIFICATION_LOG.md)。
+
+## `v0.5.1`：安全披露、审计准备与部署控制（2026-12-29）
+
+- [x] 新增 `SECURITY.md`（私密漏洞披露、支持版本、范围与协调披露）；
+- [x] 新增 `docs/DEPLOYMENT_HARDENING.md`（Native/HSM/SDF、CSPRNG 注入、core dump/CPU 隔离、会话存储与证书生命周期控制清单）；
+- [x] 在 README / `docs/SECURITY_AUDIT.md` / `docs/VERIFICATION_LOG.md` 同步审计准备入口与 201 项测试口径；
+- [x] 发布 `0.5.1`（库源码/ABI 与 `0.5.0` 相同；`cmd/main` Release `.wasm` 208,074 B 保持不变）。
 
 ## `v0.5.0`：Wasm SIMD / Native 向量化探索、压测与形式化边界验证
 - [x] 8-block/16-block 并行 bit-sliced SM4 吞吐路径：Native 采用 `V128` 4×32-bit lane，Wasm/JS 采用 `UInt64` 2×32-bit lane SWAR；保留标量 4-lane 参考实现，新增 `0..=40` block 与 `0..=257` 非对齐长度四模式逐位一致性差分回归（`crypto/sm4/sm4_parallel.mbt`、`crypto/sm4/sm4_wbtest.mbt`）；SM3/SM2/SM9 的向量化热点剖析留待后续迭代；
