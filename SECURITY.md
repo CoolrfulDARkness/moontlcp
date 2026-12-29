@@ -4,7 +4,9 @@
 
 | Version | Status | Notes |
 | :--- | :--- | :--- |
-| `0.5.1` | **Current** | Security policy, audit-readiness and deployment-hardening documentation; library code unchanged from `0.5.0` |
+| `0.5.3` | **Current** | Supported-version table correction and documentation convergence; library code unchanged from `0.5.0` |
+| `0.5.2` | Previous | Documentation convergence and audit-readiness pack |
+| `0.5.1` | Previous | Security policy, audit-readiness and deployment-hardening documentation |
 | `0.5.0` | Previous | Parallel bit-sliced SM4, Tongsuo ECDHE mTLS interop, red-team hardening |
 | `0.4.1` | Previous | RC3 migration baseline |
 | `<= 0.4.0` | Unsupported | Upgrade to the latest release |

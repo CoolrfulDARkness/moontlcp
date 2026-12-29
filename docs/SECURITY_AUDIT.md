@@ -116,3 +116,11 @@
 - 新增 [`SECURITY.md`](../SECURITY.md)（私密漏洞披露、支持版本、范围与协调披露）与 [`docs/DEPLOYMENT_HARDENING.md`](DEPLOYMENT_HARDENING.md)（Native/HSM/SDF、CSPRNG 注入、core dump/CPU 隔离、会话存储与证书生命周期控制清单）。
 - README 同步当前发布版本 `v0.5.1` 与 201 项测试口径；`moon.mod` 与 `examples/{consumer,tlcp_async_proxy}` pin 更新为 `0.5.1`；库源码/ABI 与 `v0.5.0` 相同，`cmd/main` Release `.wasm` 208,074 B 保持不变。
 - 三端测试仍为 **201/201 PASS**；OpenSSL 3.5.6 8/8、Tongsuo 8.4.0 8/8 互操作口径不变。
+
+---
+
+## 5. `v0.5.2` / `v0.5.3` 文档口径收敛与支持版本表修正（2026-12-29）
+
+- `v0.5.2`：新增 [`AUDIT_READINESS.md`](AUDIT_READINESS.md) 并在 README / `SECURITY.md` 链接；修正 `docs/CONSTANT_TIME.md` / `docs/VERIFICATION_LOG.md` 中遗留的 `200/200` 与 `v0.5.0` 当前口径；`moon.mod` 与示例 pin 更新为 `0.5.2`。
+- `v0.5.3`：修正 `SECURITY.md` 支持版本表仍将 `0.5.1` 标为 Current 的遗留口径，同步为 `0.5.3` 并补齐 `0.5.2` / `0.5.1` 历史行；`moon.mod` 与示例 pin 更新为 `0.5.3`。
+- 两个版本库源码/ABI 均与 `v0.5.0` 相同，`cmd/main` Release `.wasm` 208,074 B 保持不变；三端测试仍为 **201/201 PASS**，互操作口径不变。

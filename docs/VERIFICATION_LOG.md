@@ -134,6 +134,12 @@ flowchart LR
 - **互操作 Harness 修复（`harness/interop_tongsuo.py`）**：Tongsuo `s_server`/`s_client` 的 `-cipher` 需要连字符显示名（如 `ECC-SM2-SM4-GCM-SM3`），而 `--suite` 参数使用下划线名；此前直接透传导致 ECDHE 套件协商失败。修复为 `-cipher` 传显示名、`--suite` 传下划线名，并在 mTLS 握手失败时打印 `s_server` stderr 以便定位。
 - **回归门禁**：三端全量 **201/201 PASS**（Wasm / JS / Native MSVC，0 失败）；PR #5 CI（Linux / Windows / Tongsuo）全部 success。
 
+
+### 案例 15：v0.5.2 / v0.5.3 文档口径收敛与 SECURITY.md 支持版本表修正
+
+- `v0.5.2`（`a405608`）：新增 `docs/AUDIT_READINESS.md`；修正 `docs/CONSTANT_TIME.md`、`docs/VERIFICATION_LOG.md` 中遗留的 `200/200` 与 `v0.5.0` 当前口径为 `201/201` 与 `v0.5.2`；库源码/ABI 与 `v0.5.0` 相同，`.wasm` 208,074 B 不变。
+- `v0.5.3`：修正 `SECURITY.md` 支持版本表仍将 `0.5.1` 标为 Current 的遗留口径，同步为 `0.5.3` 并补齐 `0.5.2` / `0.5.1` 历史行；同步 `moon.mod` 与示例 pin；三端 201/201 PASS。
+
 ---
 
 ## 3. 可复现验证命令清单
