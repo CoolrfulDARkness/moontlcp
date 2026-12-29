@@ -1,6 +1,12 @@
 # MoonTLCP 开发路线图（Roadmap）
 
-本路线图仅规划面向未来的演进里程碑（`v0.5.1 → v1.0.0+`），所有已交付能力（含 `v0.4.0` 零查表 bit-sliced 恒定时间 SM4 S-box 与 Tongsuo `enable-ntls` 双向实时 TCP TLCP 1.1 CI 互操作、`v0.3.0` 原生并发异步国密反向代理 `examples/tlcp_async_proxy/`、无状态线格式解剖 API、TLCP 1.1 全套件与 SM9 BN256）请参见 [`README.md`](../README.md) 与 [`docs/VERIFICATION_LOG.md`](VERIFICATION_LOG.md)。
+本路线图仅规划面向未来的演进里程碑（`v0.5.2 → v1.0.0+`），所有已交付能力（含 `v0.4.0` 零查表 bit-sliced 恒定时间 SM4 S-box 与 Tongsuo `enable-ntls` 双向实时 TCP TLCP 1.1 CI 互操作、`v0.3.0` 原生并发异步国密反向代理 `examples/tlcp_async_proxy/`、无状态线格式解剖 API、TLCP 1.1 全套件与 SM9 BN256）请参见 [`README.md`](../README.md) 与 [`docs/VERIFICATION_LOG.md`](VERIFICATION_LOG.md)。
+
+## `v0.5.2`：文档口径收敛与审计准备包（2026-12-29）
+
+- [x] 修正 `docs/CONSTANT_TIME.md`、`docs/VERIFICATION_LOG.md` 中遗留的 200/200 与 v0.5.0 当前口径为 201/201 与 v0.5.2；
+- [x] 新增 `docs/AUDIT_READINESS.md`（范围、证据矩阵、一键复现命令、仍待外部完成事项），并在 README / SECURITY.md / SECURITY_AUDIT.md 链接；
+- [x] 发布 `0.5.2`（库源码/ABI 与 `0.5.0` 相同；`cmd/main` Release `.wasm` 208,074 B 保持不变）。
 
 ## `v0.5.1`：安全披露、审计准备与部署控制（2026-12-29）
 

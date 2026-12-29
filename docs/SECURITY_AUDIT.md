@@ -105,7 +105,7 @@
 - **解析器与内存安全攻击**：畸形 ASN.1 BER/DER、超大记录/握手帧 DoS、缓冲区越界（由 MoonBit 内存安全语言模型根除）。
 
 ### 3.2 诚实边界与非目标（Non-Goals & Limitations）
-1. **JIT / Wasm / JS 运行时恒定时间边界**：本库在算法与源码层使用 `crypto/ct` 无分支掩码与固定窗口扫描消除秘密依赖分支和内存索引，但 **Wasm/JS 引擎的 JIT 编译器与底层 CPU 微架构行为**不受纯高级语言源码完全控制。对需要抵御本地共置微架构侧信道（Flush+Reload / Spectre / 功耗分析）的高敏场景，建议编译至 Native 目标并在独立信任域或硬件密码模块（HSM/SDF）内运行；可落地的部署/运行时控制清单见 [`DEPLOYMENT_HARDENING.md`](DEPLOYMENT_HARDENING.md)，漏洞披露流程见 [`SECURITY.md`](../SECURITY.md)。
+1. **JIT / Wasm / JS 运行时恒定时间边界**：本库在算法与源码层使用 `crypto/ct` 无分支掩码与固定窗口扫描消除秘密依赖分支和内存索引，但 **Wasm/JS 引擎的 JIT 编译器与底层 CPU 微架构行为**不受纯高级语言源码完全控制。对需要抵御本地共置微架构侧信道（Flush+Reload / Spectre / 功耗分析）的高敏场景，建议编译至 Native 目标并在独立信任域或硬件密码模块（HSM/SDF）内运行；可落地的部署/运行时控制清单见 [`DEPLOYMENT_HARDENING.md`](DEPLOYMENT_HARDENING.md)，漏洞披露流程见 [`SECURITY.md`](../SECURITY.md)，审计准备材料见 [`AUDIT_READINESS.md`](AUDIT_READINESS.md)。
 2. **随机数熵源由宿主注入**：为保持零 FFI 与纯 Sans-I/O 跨平台可复现性，本库不直接调用 OS CSPRNG；生产部署**必须**由宿主从操作系统密码学安全随机源（如 `getrandom` / `BCryptGenRandom` / `crypto.getRandomValues`）注入高熵 `seed` 与 ≥32B `entropy`。
 3. **非目标项**：不包含 DTLCP（UDP）、异步 Socket 运行时绑定、PKCS#11/SKF/SDF 硬件驱动、在线 CRL/OCSP 吊销检查与 OS 时钟校验（有效期字段已完整暴露供宿主校验）、会话重协商及 ZUC 套件。
 

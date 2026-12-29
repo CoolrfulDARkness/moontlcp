@@ -43,6 +43,7 @@ Out of scope (host/environment responsibilities):
 - [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md) — internal red-team findings, fixes, and threat model.
 - [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md) — per-access constant-time audit ledger and benchmarks.
 - [`docs/DEPLOYMENT_HARDENING.md`](docs/DEPLOYMENT_HARDENING.md) — runtime, HSM, CSPRNG, and deployment controls.
+- [`docs/AUDIT_READINESS.md`](docs/AUDIT_READINESS.md) — reproducible evidence pack for an independent reviewer.
 - [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md) — three-target test, interop, and benchmark records.
 
 ## Disclosure Policy

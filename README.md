@@ -4,7 +4,7 @@
 
 > 遵循 **GM/T 0024-2014 / GB/T 38636-2020（TLCP 1.1）**、**GB/T 38635-2020 / GM/T 0044-2016（SM9 Part 1–5）**、**GM/T 0015-2023**、**GB/T 32905-2016（SM3）**、**GB/T 32907-2016（SM4）**、**GB/T 32918-2016（SM2）** 与 **RFC 8998（SM4-GCM）**。  
 > 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**201 项核心全量测试零警告通过**，并通过 **Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向实时 TCP TLCP 1.1 互操作（8/8，覆盖 ECC + ECDHE mTLS 与长连接/多连接压测）**、**OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，8/8 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
-> **当前发布版本：`v0.5.1`（安全披露流程、审计准备与部署控制文档；库源码/ABI 与 `v0.5.0` 相同）**
+> **当前发布版本：`v0.5.2`（安全披露流程、审计准备与部署控制文档；库源码/ABI 与 `v0.5.0` 相同）**
 
 - **在线零安装交互实验室（GitHub Pages）**：<https://coolrfuldarkness.github.io/moontlcp/>（浏览器内实时运行纯 MoonBit 编译的 TLCP 1.1 双证书握手显微镜、红队篡改攻防、Session ID 带宽对比与 SM9 邮箱即公钥交互台）
 - **mooncakes.io 安装**：
@@ -222,8 +222,9 @@ moontlcp/
     ├── VERIFICATION_LOG.md     # 五层验证闭环、三端回归实测与研发抓虫实录
     ├── SECURITY_AUDIT.md       # P0/P1 安全审计缺陷修复清单与威胁模型
     ├── DEPLOYMENT_HARDENING.md # JIT/GC/微架构、CSPRNG、HSM 与会话管理的部署侧控制清单
+    ├── AUDIT_READINESS.md      # 独立第三方审计准备：范围、证据矩阵、复现命令与待办清单
     ├── DEFENSE_QA.md           # 决赛评委白板硬核问答速查表
-    └── ROADMAP.md              # 面向未来的演进路线图（v0.5.1 → v1.0.0+）
+    └── ROADMAP.md              # 面向未来的演进路线图（v0.5.2 → v1.0.0+）
 ```
 
 - 统一分层架构与国标条款覆盖矩阵：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
@@ -231,8 +232,9 @@ moontlcp/
 - 五层验证闭环与研发抓虫实录：[`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)
 - 安全审计与对抗加固报告：[`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)
 - 漏洞披露流程与部署侧控制：[`SECURITY.md`](SECURITY.md)、[`docs/DEPLOYMENT_HARDENING.md`](docs/DEPLOYMENT_HARDENING.md)
+- 独立第三方审计准备（范围、证据矩阵、复现命令）：[`docs/AUDIT_READINESS.md`](docs/AUDIT_READINESS.md)
 - 决赛评委白板问答速查表：[`docs/DEFENSE_QA.md`](docs/DEFENSE_QA.md)
-- 前瞻开发路线图（`v0.5.1 → v1.0.0+`）：[`docs/ROADMAP.md`](docs/ROADMAP.md)
+- 前瞻开发路线图（`v0.5.2 → v1.0.0+`）：[`docs/ROADMAP.md`](docs/ROADMAP.md)
 - 第三方合规与标准向量声明：[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 
 ---
