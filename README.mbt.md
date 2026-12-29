@@ -3,7 +3,8 @@
 **纯 MoonBit 源码、零 C/FFI 绑定、类型安全的国密全栈安全基础设施：TLCP 1.1 双证书传输层协议（PKI） + SM9 BN256 标识密码全套算法（IBC），共享统一 SM3 / SM4 / CT 密码核心**
 
 > 遵循 **GM/T 0024-2014 / GB/T 38636-2020（TLCP 1.1）**、**GB/T 38635-2020 / GM/T 0044-2016（SM9 Part 1–5）**、**GM/T 0015-2023**、**GB/T 32905-2016（SM3）**、**GB/T 32907-2016（SM4）**、**GB/T 32918-2016（SM2）** 与 **RFC 8998（SM4-GCM）**。  
-> 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**200 项核心全量测试零警告通过**，并通过 **Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向实时 TCP TLCP 1.1 互操作（8/8，覆盖 ECC + ECDHE mTLS 与长连接/多连接压测）**、**OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，8/8 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
+> 一套零 FFI 绑定、零外部依赖的纯 MoonBit 源码原生运行于 **WebAssembly (Wasm) / JavaScript (JS) / Native (MSVC/GCC)** 三端（native 产物仅链接 MoonBit 工具链自带的标准 runtime），**201 项核心全量测试零警告通过**，并通过 **Tongsuo 8.4.0（`enable-ntls`）Linux CI 双向实时 TCP TLCP 1.1 互操作（8/8，覆盖 ECC + ECDHE mTLS 与长连接/多连接压测）**、**OpenSSL 3.5.6 实时双向 8/8 跨语言字节级对拍**、**原生 `moonbitlang/async/socket` 并发 TLCP 1.1 反向代理（`examples/tlcp_async_proxy/`，8/8 Native TCP 闭环）**、**Node.js 真实 OS TCP Socket 端到端闭环** 与 **`examples/consumer` 已发布包外部消费验证（4/4）**。
+> **当前发布版本：`v0.5.1`（安全披露流程、审计准备与部署控制文档；库源码/ABI 与 `v0.5.0` 相同）**
 
 - **在线零安装交互实验室（GitHub Pages）**：<https://coolrfuldarkness.github.io/moontlcp/>（浏览器内实时运行纯 MoonBit 编译的 TLCP 1.1 双证书握手显微镜、红队篡改攻防、Session ID 带宽对比与 SM9 邮箱即公钥交互台）
 - **mooncakes.io 安装**：
@@ -73,7 +74,7 @@ moon run --target wasm cmd/main
 5. TLCP 实时安全对抗演练（GCM Tag 翻转 → `BadRecordMac` + Fatal Alert；TLS 1.2 `0x0303` 降级 → `ProtocolVersion` + Fatal Alert）；
 6. **GB/T 38635-2020 SM9 BN256 IBC 全流程实景演练**（基于共享 SM3/SM4/CT 核心：KGC 密钥派生 + 双线性对 + SM9 签验与篡改拦截 + KEM/PKE `KdfXor` & `Sm4EcbPkcs7` 加解密 + SM9 密钥交换双向确认）。
 
-### 5. 运行全量三端测试（200/200 通过，0 警告）与外部消费端验证
+### 5. 运行全量三端测试（201/201 通过，0 警告）与外部消费端验证
 ```bash
 moon test --target wasm -d
 moon test --target js -d
@@ -137,7 +138,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 - **本库防御范围（In-Scope）**：主动网络攻击者（篡改、重放、乱序、TLS 1.2/TLCP 1.0 版本降级、双证书互换、CA 冒充叶子、64KiB/18KiB 帧 DoS、mTLCP 会话复用绕过）、远程时序/预言机攻击（CBC Lucky13 / Padding Oracle、SM9 IND-CCA2 密文探针、G2 wrong-twist/cofactor 攻击）与内存越界类漏洞。详见 [`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)。
 - **诚实边界与非目标（Non-Goals & Limitations）**：
-  1. **JIT / Wasm / JS 恒定时间边界**：本库在源码与算法层通过 `crypto/ct` 无分支操作、**零查表 bit-sliced SM4 S-box**、恒定时间掩码窗口表选择（SM2/SM9 仅按公开下标读取）、固定窗口标量乘和 SM3 压缩块对齐消除逻辑侧信道（逐访问点审计见 [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)），但 Wasm/JS JIT 编译器重排与底层 CPU 微架构侧信道（如 Flush+Reload / Spectre）无法由高级语言源码绝对免疫；对抗本地共置微架构攻击的高敏场景建议使用 Native 目标并在隔离安全域或 HSM/SDF 内运行。
+  1. **JIT / Wasm / JS 恒定时间边界**：本库在源码与算法层通过 `crypto/ct` 无分支操作、**零查表 bit-sliced SM4 S-box**、恒定时间掩码窗口表选择（SM2/SM9 仅按公开下标读取）、固定窗口标量乘和 SM3 压缩块对齐消除逻辑侧信道（逐访问点审计见 [`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)），但 Wasm/JS JIT 编译器重排与底层 CPU 微架构侧信道（如 Flush+Reload / Spectre）无法由高级语言源码绝对免疫；对抗本地共置微架构攻击的高敏场景建议使用 Native 目标并在隔离安全域或 HSM/SDF 内运行；可落地的部署/运行时控制清单见 [`docs/DEPLOYMENT_HARDENING.md`](docs/DEPLOYMENT_HARDENING.md)。
   2. **调用方注入 CSPRNG 熵源（空种子 Fail-Closed）**：核心库保持零 FFI 绑定与确定性可测性，不再提供硬编码默认种子回退——空 `seed` 在握手启动/接收时立即转入 `Failed` 态并拒绝；生产部署**必须**由宿主注入操作系统 CSPRNG 高熵 `seed` / `entropy`（SM9 强制 ≥32B）。
   3. **明确不包含**：DTLCP（UDP）、核心库内置异步 Socket 运行时绑定（核心库严格零外部依赖，原生异步代理参见独立子模块 `examples/tlcp_async_proxy/`，Node.js ESM 桥接参见 `examples/tlcp-tcp-demo/`）、PKCS#11/SKF/SDF 硬件驱动、在线 CRL/OCSP 与 OS 时钟读取、会话重协商及 ZUC 套件。
 
@@ -147,7 +148,7 @@ let pt = @sm9.decrypt(b"Bob", de_bob, ct, mode=@sm9_enc.EncMode::Sm4EcbPkcs7).un
 
 以下为本机（Windows AMD64，MoonBit `0.1.20261218` / `moonc v1.0.0-rc3`，MSVC Build Tools 2022）**28 项统一基准**（19 项 TLCP + 9 项 SM9 BN256）在 2026-12-25 的 **3 次独立运行均值 ± 标准差**（每次 `moon bench` 10 组采样；可通过 `moon bench --release --target wasm -p bench` / `moon bench --release --target native -p bench` 复现；**v0.5.0 新增 8/16-block 并行 bit-sliced SM4 路径，SM4-ECB/CTR/CBC 解密/GCM 与 `.wasm` 尺寸前后对比、原始输出摘要详见 [`docs/BENCHMARK_COMPARISON.md`](docs/BENCHMARK_COMPARISON.md) 与 [`docs/BENCHMARK_RAW_RC3.md`](docs/BENCHMARK_RAW_RC3.md)**）：
 
-> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；当前记录基准为 `0.1.20261218`（`moonc v1.0.0-rc3+59b6157b9`），CI 校验实际版本包含该字符串，不一致时输出 `::warning::` 提示（不阻断构建）。README 文本不参与该检查。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以“记录 + 漂移警告”代替硬性钉版。2026-12-25 在 RC3 工具链下本机复测：`moon fmt --check`、`moon check -d`、三端各 200 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对通过；2026-12-26 Linux CI 复测 Tongsuo 8.4.0 8/8 实时 TCP 互操作（含 ECDHE mTLS 长连接/多连接压测）通过。
+> **工具链版本记录**：CI 在安装工具链后执行 `moon version --all` 并记录实际版本；当前记录基准为 `0.1.20261218`（`moonc v1.0.0-rc3+59b6157b9`），CI 校验实际版本包含该字符串，不一致时输出 `::warning::` 提示（不阻断构建）。README 文本不参与该检查。原因：MoonBit 官方分发仅提供 `latest` 通道（指定版本的下载地址返回 403），无法在安装阶段固定版本，因此以“记录 + 漂移警告”代替硬性钉版。2026-12-25 在 RC3 工具链下本机复测：`moon fmt --check`、`moon check -d`、三端各 201 项测试、OpenSSL 8/8 双向对拍与 NOTICE 逐字比对通过；2026-12-26 Linux CI 复测 Tongsuo 8.4.0 8/8 实时 TCP 互操作（含 ECDHE mTLS 长连接/多连接压测）通过。
 
 | 基准项 | Wasm (`mean ± σ`, 3 runs) | Native MSVC (`mean ± σ`, 3 runs) |
 | :--- | ---: | ---: |
@@ -213,22 +214,25 @@ moontlcp/
 ├── bench/                      # 28 项跨后端统一性能基准套件 (moon bench)
 ├── harness/                    # OpenSSL 3.5.6 (8/8) + Tongsuo enable-ntls TLCP 1.1 (8/8 实时 TCP + ECDHE mTLS 长连接/多连接压测) 双向互操作 Harness
 ├── .github/workflows/          # 三端 CI（ci.yml）、GitHub Pages 自动部署（pages.yml）与已发布包消费验证（consumer-verify.yml）
+├── SECURITY.md                 # 漏洞披露流程、支持版本与安全边界入口
 ├── THIRD_PARTY_NOTICES.md      # 国标/RFC 向量溯源与外部参考合规声明
 └── docs/
     ├── ARCHITECTURE.md         # 统一分层架构、TLCP + SM9 标准覆盖矩阵与共享原语去重说明
     ├── CONSTANT_TIME.md        # 恒定时间审计清单：逐访问点分类、修复对照与实测代价
     ├── VERIFICATION_LOG.md     # 五层验证闭环、三端回归实测与研发抓虫实录
     ├── SECURITY_AUDIT.md       # P0/P1 安全审计缺陷修复清单与威胁模型
+    ├── DEPLOYMENT_HARDENING.md # JIT/GC/微架构、CSPRNG、HSM 与会话管理的部署侧控制清单
     ├── DEFENSE_QA.md           # 决赛评委白板硬核问答速查表
-    └── ROADMAP.md              # 面向未来的演进路线图（v0.5.0 → v1.0.0+）
+    └── ROADMAP.md              # 面向未来的演进路线图（v0.5.1 → v1.0.0+）
 ```
 
 - 统一分层架构与国标条款覆盖矩阵：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - 恒定时间审计清单（逐访问点分类与修复对照）：[`docs/CONSTANT_TIME.md`](docs/CONSTANT_TIME.md)
 - 五层验证闭环与研发抓虫实录：[`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)
 - 安全审计与对抗加固报告：[`docs/SECURITY_AUDIT.md`](docs/SECURITY_AUDIT.md)
+- 漏洞披露流程与部署侧控制：[`SECURITY.md`](SECURITY.md)、[`docs/DEPLOYMENT_HARDENING.md`](docs/DEPLOYMENT_HARDENING.md)
 - 决赛评委白板问答速查表：[`docs/DEFENSE_QA.md`](docs/DEFENSE_QA.md)
-- 前瞻开发路线图（`v0.5.0 → v1.0.0+`）：[`docs/ROADMAP.md`](docs/ROADMAP.md)
+- 前瞻开发路线图（`v0.5.1 → v1.0.0+`）：[`docs/ROADMAP.md`](docs/ROADMAP.md)
 - 第三方合规与标准向量声明：[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 
 ---
@@ -246,7 +250,7 @@ moontlcp/
 - **人工负责的环节**：协议与密码学设计取舍、算法实现与字节级对齐、标准条款解释、安全审计与缺陷定级，以及全部结论的最终确认。
 - **核验方式（均可用仓库内证据复现）**：
   1. 所有密码学实现对国标 / RFC 官方向量逐字节对拍（GB/T 32905、GB/T 32907、GB/T 32918.2–4、GB/T 38635 附录 A、RFC 8998 A.1），用例见各包 `*_test.mbt`，缺陷与修复过程记录于 [`docs/VERIFICATION_LOG.md`](docs/VERIFICATION_LOG.md)；
-  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **200 项全部通过**（`-d` 表示警告即失败；含零查表 bit-sliced SM4 S-box 256 值 × 4 通道等价性、`0..=257` 非对齐长度四模式差量对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍、RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与 `harness/tongsuo_bridge` 单端点回环测试）；
+  2. 三端测试门禁：`moon test --target wasm -d` / `--target js -d` / `--target native -d` 各 **201 项全部通过**（`-d` 表示警告即失败；含零查表 bit-sliced SM4 S-box 256 值 × 4 通道等价性、`0..=257` 非对齐长度四模式差量对拍、非零 off 并行 block 差分、非 12 字节 IV/AAD GCM 与独立 GHASH 对拍、RFC 5280 扩展/链深度/完整 DN 校验、空 PRNG 种子 Fail-Closed 与 `harness/tongsuo_bridge` 单端点回环测试）；
   3. 静态门禁：`moon fmt --check`、`moon check -d`，以及 `moon info` 生成 `.mbti` 后 `git diff --exit-code -- '*.mbti'` 的接口契约校验；
   4. 独立实现交叉验证：`python harness/interop_openssl.py`（OpenSSL 3.5.6 双向 8/8 字节级对拍）与 `python harness/interop_tongsuo.py`（Linux CI Tongsuo 8.4.0 `enable-ntls` 双向 8/8 实时 TCP TLCP 1.1 握手 + ECDHE mTLS 长连接/多连接压测），均不依赖本项目自身实现。
 
